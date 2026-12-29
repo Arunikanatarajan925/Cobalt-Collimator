@@ -44,24 +44,25 @@
   const SECTORS = [
     {
       name: 'SECTOR 01 / 04 — CRUSTAL ENTRY',
-      hint: 'Narrow the beam with collimators, split it, and steer parallel rays into Chute α and Chute β.',
+      hint: 'Intro: Align the two-node collimator array to narrow the beam into Chute α and Chute β. Magnetic tremors are dormant.',
       emitter: { x: 76, y: 270, angle: 0, spread: 0.42 },
       chutes: [
-        { id: 'A', label: 'CHUTE α', x: 876, y: 148, angle: Math.PI, width: 54, color: '#38bdf8' },
-        { id: 'B', label: 'CHUTE β', x: 876, y: 392, angle: Math.PI, width: 54, color: '#34d399' }
+        { id: 'A', label: 'CHUTE α', x: 876, y: 158, angle: Math.PI, width: 56, color: '#38bdf8' },
+        { id: 'B', label: 'CHUTE β', x: 876, y: 382, angle: Math.PI, width: 56, color: '#34d399' }
       ],
       tremors: [
-        { x: 512, y: 270, radius: 84, strength: 250, pulseSpeed: 1.6, phase: 0 }
+        { x: 512, y: 270, radius: 84, strength: 250, pulseSpeed: 1.6, phase: 0, active: false }
       ],
       obstacles: [
-        { x: 376, y: 64, w: 28, h: 96 },
-        { x: 376, y: 380, w: 28, h: 96 }
+        { x: 376, y: 64, w: 28, h: 86 },
+        { x: 376, y: 390, w: 28, h: 86 }
       ],
       tools: [
-        { type: 'collimator', x: 204, y: 270, angle: 0, slitWidth: 38, length: 78 },
-        { type: 'splitter', x: 344, y: 270, angle: 0, length: 82 },
-        { type: 'collimator', x: 664, y: 162, angle: -0.06, slitWidth: 34, length: 74 },
-        { type: 'collimator', x: 664, y: 378, angle: 0.06, slitWidth: 34, length: 74 }
+        { type: 'collimator', label: 'NODE 1', x: 196, y: 270, angle: 0.28, slitWidth: 40, length: 78 },
+        { type: 'collimator', label: 'NODE 2', x: 312, y: 270, angle: 0, slitWidth: 32, length: 78 },
+        { type: 'splitter', x: 432, y: 270, angle: 0, length: 84 },
+        { type: 'collimator', x: 700, y: 168, angle: -0.05, slitWidth: 36, length: 74 },
+        { type: 'collimator', x: 700, y: 372, angle: 0.05, slitWidth: 36, length: 74 }
       ]
     },
     {
@@ -167,6 +168,24 @@
   // Interaction state
   let dragTarget = null; // { tool, mode: 'move' | 'rotate', offsetX, offsetY }
   let hoveredTool = null;
+  let firstInteractionDone = false;
+  let firstHintDismissed = false;
+
+  // Low-contrast background mine strata & girders
+  const topStrata = [
+    [0, 0], [0, 38], [95, 24], [190, 44], [310, 22], [440, 36],
+    [570, 18], [710, 40], [835, 26], [960, 42], [960, 0]
+  ];
+  const bottomStrata = [
+    [0, 540], [0, 498], [115, 514], [240, 492], [380, 516], [510, 496],
+    [650, 518], [785, 494], [880, 512], [960, 496], [960, 540]
+  ];
+  const oreVeins = [
+    { x1: 120, y1: 18, x2: 175, y2: 38 },
+    { x1: 600, y1: 14, x2: 665, y2: 34 },
+    { x1: 270, y1: 504, x2: 335, y2: 525 },
+    { x1: 740, y1: 502, x2: 810, y2: 528 }
+  ];
 
   // Pre-rendered static mine background pattern
   const bgNodes = Array.from({ length: 42 }, (_, i) => ({
@@ -196,6 +215,8 @@
     lockProgress = 0;
     sectorWon = false;
     dragTarget = null;
+    firstInteractionDone = false;
+    firstHintDismissed = currentSectorIdx !== 0;
 
     levelLabel.textContent = sec.name;
     hintText.textContent = sec.hint;
@@ -271,9 +292,10 @@
       p.trail.push({ x: p.x, y: p.y });
       if (p.trail.length > 6) p.trail.shift();
 
-      // Magnetic ore tremor deflection (Lorentz-like swirl + scatter)
+      // Magnetic ore tremor deflection (inactive hazards do not deflect)
       for (let tIdx = 0; tIdx < tremors.length; tIdx++) {
         const tr = tremors[tIdx];
+        if (tr.active === false) continue;
         const pulse = 0.55 + 0.45 * Math.sin(simTime * tr.pulseSpeed + tr.phase);
         const effRadius = tr.radius * (0.85 + 0.2 * pulse);
         const dx = p.x - tr.x;
@@ -488,6 +510,9 @@
     lockBar.style.width = `${Math.min(100, lockProgress)}%`;
 
     const collimatedNow = particles.filter((p) => p.collimated).length;
+    if (firstInteractionDone && !firstHintDismissed && collimatedNow >= 8) {
+      firstHintDismissed = true;
+    }
     const alignPct = particles.length ? Math.round((collimatedNow / particles.length) * 100) : 0;
     particleStats.textContent = `Rays: ${particles.length} | Collimated: ${alignPct}% | Throughput: ${totalDelivered}/s`;
   }
@@ -506,15 +531,32 @@
   function render() {
     ctx.clearRect(0, 0, W, H);
 
-    // Deep-crust cavern background
+    // Deep-crust cavern background (low contrast)
     const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.5, 80, W * 0.5, H * 0.5, W * 0.72);
-    bgGrad.addColorStop(0, '#0d1829');
-    bgGrad.addColorStop(1, '#05080f');
+    bgGrad.addColorStop(0, '#0a1321');
+    bgGrad.addColorStop(1, '#04070d');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
+    // Distant mine support girders (low contrast)
+    ctx.strokeStyle = 'rgba(30, 48, 74, 0.28)';
+    ctx.lineWidth = 6;
+    for (let gx = 160; gx < W; gx += 220) {
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, H);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(gx - 24, 30);
+      ctx.lineTo(gx, 72);
+      ctx.lineTo(gx + 24, 30);
+      ctx.stroke();
+      ctx.lineWidth = 6;
+    }
+
     // Subtle mine strata grid
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.045)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.03)';
     ctx.lineWidth = 1;
     for (let x = 0; x < W; x += 60) {
       ctx.beginPath();
@@ -526,6 +568,31 @@
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+
+    // Top & bottom deep-crust basalt rock strata
+    ctx.fillStyle = '#070d16';
+    ctx.strokeStyle = '#122033';
+    ctx.lineWidth = 1.5;
+    for (const poly of [topStrata, bottomStrata]) {
+      ctx.beginPath();
+      ctx.moveTo(poly[0][0], poly[0][1]);
+      for (let i = 1; i < poly.length; i++) {
+        ctx.lineTo(poly[i][0], poly[i][1]);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Recessed cobalt-ore veins in background rock
+    ctx.strokeStyle = 'rgba(30, 96, 145, 0.25)';
+    ctx.lineWidth = 2;
+    for (const v of oreVeins) {
+      ctx.beginPath();
+      ctx.moveTo(v.x1, v.y1);
+      ctx.lineTo(v.x2, v.y2);
       ctx.stroke();
     }
 
@@ -553,9 +620,33 @@
       ctx.fill();
     }
 
-    // Magnetic ore tremors
+    // Magnetic ore tremors (inactive hazards shown dimmed in background)
     for (let i = 0; i < tremors.length; i++) {
       const tr = tremors[i];
+      if (tr.active === false) {
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, tr.radius * 0.85, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#181c24';
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#64748b';
+        ctx.font = 'bold 8px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('DORMANT ORE', tr.x, tr.y + 26);
+        continue;
+      }
+
       const pulse = 0.55 + 0.45 * Math.sin(simTime * tr.pulseSpeed + tr.phase);
       const effRadius = tr.radius * (0.85 + 0.2 * pulse);
 
@@ -750,11 +841,46 @@
       ctx.lineTo(handleDist, 0);
       ctx.stroke();
 
-      ctx.fillStyle = isActive ? '#fde047' : '#38bdf8';
+      ctx.fillStyle = isActive ? '#fde047' : '#7dd3fc';
       ctx.beginPath();
       ctx.arc(handleDist, 0, 7, 0, Math.PI * 2);
       ctx.fill();
 
+      ctx.restore();
+
+      if (tool.label) {
+        ctx.fillStyle = isActive ? '#fde047' : '#bae6fd';
+        ctx.font = 'bold 9px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(tool.label, tool.x, tool.y - 42);
+      }
+    }
+
+    // First-interaction hint (removed after success)
+    if (!firstHintDismissed && running && tools.length > 0) {
+      const target = tools[0];
+      const ringPulse = 0.5 + 0.5 * Math.sin(simTime * 4.5);
+      ctx.save();
+      ctx.strokeStyle = `rgba(253, 224, 71, ${0.45 + 0.45 * ringPulse})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(target.x, target.y, 44 + ringPulse * 6, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const bx = target.x + 12;
+      const by = target.y - 72;
+      ctx.fillStyle = 'rgba(13, 22, 36, 0.94)';
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(bx - 110, by - 14, 220, 26, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 11px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Rotate or drag Node 1 to align beam', bx, by + 3);
       ctx.restore();
     }
   }
@@ -816,6 +942,7 @@
   window.addEventListener('mousemove', (evt) => {
     const pos = getCanvasPos(evt);
     if (dragTarget) {
+      firstInteractionDone = true;
       if (dragTarget.mode === 'move') {
         dragTarget.tool.x = Math.max(115, Math.min(W - 115, pos.x - dragTarget.offsetX));
         dragTarget.tool.y = Math.max(46, Math.min(H - 46, pos.y - dragTarget.offsetY));
@@ -836,6 +963,7 @@
   canvas.addEventListener('wheel', (evt) => {
     if (!running || !hoveredTool) return;
     evt.preventDefault();
+    firstInteractionDone = true;
     hoveredTool.angle += (evt.deltaY > 0 ? 1 : -1) * 0.06;
   }, { passive: false });
 
