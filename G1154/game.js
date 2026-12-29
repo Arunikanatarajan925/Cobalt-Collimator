@@ -50,13 +50,17 @@
   const TREMOR_RECOVERY_DUR = 2.0;
   const TREMOR_CYCLE_DUR = TREMOR_WARNING_DUR + TREMOR_ACTIVE_DUR + TREMOR_RECOVERY_DUR;
 
-  function getTremorPhase(tr, t) {
+  function getTremorPhase(tr, t, limits) {
     if (tr.active === false) {
       return { state: 'dormant', progress: 0, effectiveRadius: tr.radius * 0.85, deflecting: false };
     }
-    const cycleTime = (t + (tr.phase || 0)) % TREMOR_CYCLE_DUR;
-    if (cycleTime < TREMOR_WARNING_DUR) {
-      const progress = cycleTime / TREMOR_WARNING_DUR;
+    const warnDur = (limits && limits.tremorWarningDur) || TREMOR_WARNING_DUR;
+    const actDur = (limits && limits.tremorActiveDur) || TREMOR_ACTIVE_DUR;
+    const recDur = (limits && limits.tremorRecoveryDur) || TREMOR_RECOVERY_DUR;
+    const cycleDur = warnDur + actDur + recDur;
+    const cycleTime = (t + (tr.phase || 0)) % cycleDur;
+    if (cycleTime < warnDur) {
+      const progress = cycleTime / warnDur;
       return {
         state: 'warning',
         progress,
@@ -64,8 +68,8 @@
         deflecting: false
       };
     }
-    if (cycleTime < TREMOR_WARNING_DUR + TREMOR_ACTIVE_DUR) {
-      const progress = (cycleTime - TREMOR_WARNING_DUR) / TREMOR_ACTIVE_DUR;
+    if (cycleTime < warnDur + actDur) {
+      const progress = (cycleTime - warnDur) / actDur;
       return {
         state: 'active',
         progress,
@@ -73,7 +77,7 @@
         deflecting: true
       };
     }
-    const progress = (cycleTime - TREMOR_WARNING_DUR - TREMOR_ACTIVE_DUR) / TREMOR_RECOVERY_DUR;
+    const progress = (cycleTime - warnDur - actDur) / recDur;
     return {
       state: 'recovery',
       progress,
@@ -119,7 +123,9 @@
   };
 
   function evaluateSectorConstraints(sectorIdx, pctA, pctB, totalRate, shareA) {
-    const c = SECTOR_CONSTRAINTS[sectorIdx] || SECTOR_CONSTRAINTS[1];
+    const secLimits = (SECTORS[sectorIdx] && SECTORS[sectorIdx].limits) || {};
+    const base = SECTOR_CONSTRAINTS[sectorIdx] || SECTOR_CONSTRAINTS[1];
+    const c = { ...base, ...secLimits };
     const bothSupplied = pctA >= c.minChutePct && pctB >= c.minChutePct;
     const isBalanced = !c.requireThroughputBalance || (
       totalRate > c.minTotalRate && shareA >= c.minShare && shareA <= c.maxShare
@@ -137,6 +143,11 @@
     {
       name: 'SECTOR 01 / 04 — CRUSTAL ENTRY',
       hint: 'Intro: Align the two-node collimator array to narrow the beam into Chute α and Chute β. Magnetic tremors are dormant.',
+      limits: {
+        minChutePct: 40,
+        lockGainRate: 32,
+        lockDecayRate: 18
+      },
       emitter: { x: 76, y: 270, angle: 0, spread: 0.42 },
       chutes: [
         { id: 'A', label: 'CHUTE α', x: 876, y: 158, angle: Math.PI, width: 56, color: '#38bdf8' },
@@ -160,6 +171,17 @@
     {
       name: 'SECTOR 02 / 04 — BASALT FAULT',
       hint: 'Active magnetic ore tremors bend stray beams! Reposition nodes and balance throughput between Chute α and Chute β.',
+      limits: {
+        minChutePct: 48,
+        minTotalRate: 10,
+        minShare: 0.35,
+        maxShare: 0.65,
+        lockGainRate: 28,
+        lockDecayRate: 14,
+        tremorWarningDur: 1.5,
+        tremorActiveDur: 2.2,
+        tremorRecoveryDur: 2.3
+      },
       emitter: { x: 76, y: 176, angle: 0.14, spread: 0.46 },
       chutes: [
         { id: 'A', label: 'CHUTE α', x: 876, y: 132, angle: Math.PI, width: 48, color: '#38bdf8' },
@@ -167,7 +189,7 @@
       ],
       tremors: [
         { x: 448, y: 168, radius: 76, strength: 295, pulseSpeed: 2.1, phase: 0.4, active: true },
-        { x: 560, y: 340, radius: 88, strength: 315, pulseSpeed: 1.8, phase: 2.1, active: true }
+        { x: 560, y: 330, radius: 70, strength: 315, pulseSpeed: 1.8, phase: 2.1, active: true }
       ],
       obstacles: [
         { x: 696, y: 238, w: 32, h: 74 }
@@ -564,9 +586,10 @@
       if (p.trail.length > 6) p.trail.shift();
 
       // Magnetic ore tremor deflection (only during 'active' interval)
+      const secLimits = SECTORS[currentSectorIdx].limits;
       for (let tIdx = 0; tIdx < tremors.length; tIdx++) {
         const tr = tremors[tIdx];
-        const phaseInfo = getTremorPhase(tr, elapsedTime);
+        const phaseInfo = getTremorPhase(tr, elapsedTime, secLimits);
         tr.phaseState = phaseInfo.state;
         if (!phaseInfo.deflecting) continue;
         const pulse = 0.7 + 0.3 * Math.sin(elapsedTime * tr.pulseSpeed * 2.2);
@@ -749,7 +772,7 @@
     const pctB = Math.min(100, (rateB / CHUTE_TARGET_RATE) * 100);
     const totalRate = rateA + rateB;
     const shareA = totalRate > 1 ? rateA / totalRate : 0.5;
-    const { isBalanced, bothSupplied, meetsSectorRules } = evaluateSectorConstraints(
+    const { constraints, isBalanced, bothSupplied, meetsSectorRules } = evaluateSectorConstraints(
       currentSectorIdx,
       pctA,
       pctB,
@@ -760,10 +783,12 @@
     tracedRays = traceParallelRays();
 
     if (!sectorWon) {
+      const gainRate = constraints.lockGainRate || 32;
+      const decayRate = constraints.lockDecayRate || 18;
       if (meetsSectorRules) {
-        lockProgress = Math.min(100, lockProgress + dt * 32);
+        lockProgress = Math.min(100, lockProgress + dt * gainRate);
       } else {
-        lockProgress = Math.max(0, lockProgress - dt * 18);
+        lockProgress = Math.max(0, lockProgress - dt * decayRate);
       }
 
       if (lockProgress >= 100) {
@@ -919,9 +944,10 @@
     }
 
     // Magnetic ore tremors (dormant, warning, active surge, recovery)
+    const renderLimits = SECTORS[currentSectorIdx].limits;
     for (let i = 0; i < tremors.length; i++) {
       const tr = tremors[i];
-      const phaseInfo = getTremorPhase(tr, elapsedTime);
+      const phaseInfo = getTremorPhase(tr, elapsedTime, renderLimits);
       tr.phaseState = phaseInfo.state;
 
       if (phaseInfo.state === 'dormant') {
