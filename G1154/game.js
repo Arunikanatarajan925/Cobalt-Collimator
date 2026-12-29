@@ -36,6 +36,7 @@
   const particleStats = document.getElementById('particle-stats');
   const winTitle = document.getElementById('win-title');
   const winDesc = document.getElementById('win-desc');
+  const winReason = document.getElementById('win-reason');
 
   // Physics constants
   const PARTICLE_SPEED = 320;
@@ -722,7 +723,10 @@
     winTitle.textContent = isLast ? 'ALL SECTORS STABILIZED' : 'CORE LOCK ACHIEVED';
     winDesc.textContent = isLast
       ? 'Deep-crust cobalt extraction array is fully collimated and balanced across all 4 sectors.'
-      : `Sector 0${currentSectorIdx + 1} parallel rays aligned and dual-chute throughput balanced.`;
+      : currentSectorIdx === 0
+        ? 'Two-node collimator narrowed the beam and aligned parallel rays into both target apertures.'
+        : `Sector 0${currentSectorIdx + 1} parallel rays aligned and dual-chute throughput balanced.`;
+    winReason.textContent = `Reason: Core Lock reached 100% (Chute α: ${chutes[0].clearedCount} cleared, Chute β: ${chutes[1].clearedCount} cleared) · Score: ${score} · Time: ${elapsedTime.toFixed(1)}s`;
     nextSectorBtn.textContent = isLast ? 'Restart Campaign' : 'Next Sector';
     winOverlay.classList.remove('hidden');
   }
@@ -1294,6 +1298,11 @@
     }
 
     const lower = key.toLowerCase();
+    if (lower === 'r') {
+      evt.preventDefault();
+      resetSector();
+      return;
+    }
     if (!['a', 'd', 'w', 's', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(lower)) {
       return;
     }

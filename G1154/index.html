@@ -72,7 +72,7 @@
       </div>
 
       <div class="hud-controls">
-        <button id="reset-btn" class="btn btn-secondary" title="Reset current sector">Reset</button>
+        <button id="reset-btn" class="btn btn-secondary" title="Voluntary Retry (R)">Retry (R)</button>
         <button id="prev-btn" class="btn btn-secondary" title="Previous sector">◀</button>
         <button id="next-btn" class="btn btn-secondary" title="Next sector">▶</button>
       </div>
@@ -103,13 +103,14 @@
 
       <div id="win-overlay" class="overlay hidden">
         <div class="overlay-card">
-          <div class="overlay-eyebrow">SECTOR STABILIZED</div>
+          <div class="overlay-eyebrow" id="win-eyebrow">SECTOR STABILIZED</div>
           <h2 id="win-title">CORE LOCK ACHIEVED</h2>
           <p id="win-desc" class="overlay-desc">
             Parallel particle rays aligned and dual-chute throughput balanced.
           </p>
+          <p id="win-reason" class="overlay-desc" style="font-size:12px;color:#93c5fd;"></p>
           <div class="overlay-actions">
-            <button id="replay-btn" class="btn btn-secondary">Replay Sector</button>
+            <button id="replay-btn" class="btn btn-secondary">Retry (R)</button>
             <button id="next-sector-btn" class="btn btn-primary">Next Sector</button>
           </div>
         </div>
