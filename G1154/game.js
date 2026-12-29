@@ -168,6 +168,7 @@
   // Interaction state
   let dragTarget = null; // { tool, mode: 'move' | 'rotate', offsetX, offsetY }
   let hoveredTool = null;
+  let selectedToolId = null;
   let firstInteractionDone = false;
   let firstHintDismissed = false;
 
@@ -195,16 +196,36 @@
     alpha: 0.12 + (i % 5) * 0.06
   }));
 
-  function loadSector(idx) {
-    currentSectorIdx = (idx + SECTORS.length) % SECTORS.length;
-    const sec = SECTORS[currentSectorIdx];
+  function createInteractiveTool(t, id) {
+    const shape =
+      t.type === 'collimator'
+        ? { kind: 'slit-plates', length: t.length, slitWidth: t.slitWidth, thickness: 14 }
+        : t.type === 'splitter'
+          ? { kind: 'wedge', length: t.length, thickness: 22 }
+          : { kind: 'plate', length: t.length, thickness: 12 };
+    return {
+      ...t,
+      id,
+      shape,
+      state: 'idle', // 'idle' | 'selected' | 'completed'
+      hitCooldown: 0,
+      reset: { x: t.x, y: t.y, angle: t.angle, state: 'idle' }
+    };
+  }
 
-    emitter = { ...sec.emitter };
-    chutes = sec.chutes.map((c) => ({ ...c, hits: 0, glow: 0 }));
-    tremors = sec.tremors.map((t) => ({ ...t }));
-    obstacles = sec.obstacles.map((o) => ({ ...o }));
-    tools = sec.tools.map((t, i) => ({ ...t, id: i }));
-
+  function resetSector() {
+    for (let i = 0; i < tools.length; i++) {
+      const tool = tools[i];
+      tool.x = tool.reset.x;
+      tool.y = tool.reset.y;
+      tool.angle = tool.reset.angle;
+      tool.state = tool.reset.state;
+      tool.hitCooldown = 0;
+    }
+    chutes.forEach((c) => {
+      c.hits = 0;
+      c.glow = 0;
+    });
     particles = [];
     sparks = [];
     emitAccumulator = 0;
@@ -215,13 +236,26 @@
     lockProgress = 0;
     sectorWon = false;
     dragTarget = null;
+    selectedToolId = null;
     firstInteractionDone = false;
     firstHintDismissed = currentSectorIdx !== 0;
+    winOverlay.classList.add('hidden');
+    updateHUD();
+  }
+
+  function loadSector(idx) {
+    currentSectorIdx = (idx + SECTORS.length) % SECTORS.length;
+    const sec = SECTORS[currentSectorIdx];
+
+    emitter = { ...sec.emitter };
+    chutes = sec.chutes.map((c) => ({ ...c, hits: 0, glow: 0 }));
+    tremors = sec.tremors.map((t) => ({ ...t }));
+    obstacles = sec.obstacles.map((o) => ({ ...o }));
+    tools = sec.tools.map((t, i) => createInteractiveTool(t, i));
 
     levelLabel.textContent = sec.name;
     hintText.textContent = sec.hint;
-    winOverlay.classList.add('hidden');
-    updateHUD();
+    resetSector();
   }
 
   function spawnSpark(x, y, color, count = 4) {
@@ -377,6 +411,7 @@
               p.y += Math.cos(tool.angle) * pull * 0.35;
               p.collimated = true;
               p.lastToolId = tool.id;
+              tool.hitCooldown = 0.25;
             }
           }
         } else if (tool.type === 'splitter') {
@@ -390,6 +425,7 @@
             p.vx = Math.cos(outAngle) * PARTICLE_SPEED;
             p.vy = Math.sin(outAngle) * PARTICLE_SPEED;
             p.lastToolId = tool.id;
+            tool.hitCooldown = 0.25;
             spawnSpark(p.x, p.y, '#7dd3fc', 1);
           }
         } else if (tool.type === 'deflector') {
@@ -402,6 +438,7 @@
             p.vx = Math.cos(reflected) * PARTICLE_SPEED;
             p.vy = Math.sin(reflected) * PARTICLE_SPEED;
             p.lastToolId = tool.id;
+            tool.hitCooldown = 0.25;
             spawnSpark(p.x, p.y, '#a5f3fc', 2);
           }
         }
@@ -448,10 +485,21 @@
       s.y += s.vy * dt;
     }
 
-    // Decay chute glow
+    // Decay chute glow and update interactive tool states
     chutes.forEach((c) => {
       c.glow = Math.max(0, c.glow - dt * 1.4);
     });
+    for (let i = 0; i < tools.length; i++) {
+      const tool = tools[i];
+      tool.hitCooldown = Math.max(0, tool.hitCooldown - dt);
+      if (selectedToolId === tool.id || (dragTarget && dragTarget.tool.id === tool.id)) {
+        tool.state = 'selected';
+      } else if (sectorWon || tool.hitCooldown > 0) {
+        tool.state = 'completed';
+      } else {
+        tool.state = 'idle';
+      }
+    }
 
     // Smooth throughput rates (exponential moving average)
     const instantA = frameHitsA / Math.max(dt, 0.001);
@@ -778,33 +826,50 @@
     }
     ctx.globalAlpha = 1;
 
-    // Player tools (collimators, splitters, deflectors)
+    // Player tools (collimators, splitters, deflectors) with idle / selected / completed states
     for (let i = 0; i < tools.length; i++) {
       const tool = tools[i];
-      const isActive =
-        (dragTarget && dragTarget.tool.id === tool.id) ||
-        (hoveredTool && hoveredTool.id === tool.id);
+      const isHovered = hoveredTool && hoveredTool.id === tool.id;
+      const state = tool.state; // 'idle' | 'selected' | 'completed'
+
+      const palette =
+        state === 'selected'
+          ? { fill: '#283c5f', stroke: '#fde047', handle: '#fde047', lw: 2.8 }
+          : state === 'completed'
+            ? { fill: '#0f3d3e', stroke: '#34d399', handle: '#34d399', lw: 2.4 }
+            : { fill: '#1b3456', stroke: isHovered ? '#7dd3fc' : '#38bdf8', handle: '#7dd3fc', lw: isHovered ? 2.3 : 1.8 };
 
       ctx.save();
       ctx.translate(tool.x, tool.y);
       ctx.rotate(tool.angle);
 
+      // Selected aura ring
+      if (state === 'selected') {
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.arc(0, 0, tool.length * 0.62, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
       if (tool.type === 'collimator') {
-        const halfLen = tool.length * 0.5;
-        const halfSlit = tool.slitWidth * 0.5;
-        // Upper and lower cobalt-alloy plates forming the slit
-        ctx.fillStyle = '#1e3a5f';
-        ctx.strokeStyle = isActive ? '#7dd3fc' : '#38bdf8';
-        ctx.lineWidth = isActive ? 2.5 : 1.8;
+        const halfLen = tool.shape.length * 0.5;
+        const halfSlit = tool.shape.slitWidth * 0.5;
+        const thick = tool.shape.thickness;
+        ctx.fillStyle = palette.fill;
+        ctx.strokeStyle = palette.stroke;
+        ctx.lineWidth = palette.lw;
 
-        ctx.fillRect(-halfLen, -halfSlit - 14, tool.length, 14);
-        ctx.strokeRect(-halfLen, -halfSlit - 14, tool.length, 14);
+        ctx.fillRect(-halfLen, -halfSlit - thick, tool.shape.length, thick);
+        ctx.strokeRect(-halfLen, -halfSlit - thick, tool.shape.length, thick);
 
-        ctx.fillRect(-halfLen, halfSlit, tool.length, 14);
-        ctx.strokeRect(-halfLen, halfSlit, tool.length, 14);
+        ctx.fillRect(-halfLen, halfSlit, tool.shape.length, thick);
+        ctx.strokeRect(-halfLen, halfSlit, tool.shape.length, thick);
 
         // Collimator axis arrow
-        ctx.strokeStyle = 'rgba(125, 211, 252, 0.4)';
+        ctx.strokeStyle = state === 'completed' ? 'rgba(52, 211, 153, 0.65)' : 'rgba(125, 211, 252, 0.4)';
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
         ctx.moveTo(-halfLen - 10, 0);
@@ -812,10 +877,10 @@
         ctx.stroke();
         ctx.setLineDash([]);
       } else if (tool.type === 'splitter') {
-        const halfSpan = tool.length * 0.5;
-        ctx.fillStyle = '#0f2942';
-        ctx.strokeStyle = isActive ? '#fde047' : '#38bdf8';
-        ctx.lineWidth = isActive ? 2.6 : 2;
+        const halfSpan = tool.shape.length * 0.5;
+        ctx.fillStyle = palette.fill;
+        ctx.strokeStyle = palette.stroke;
+        ctx.lineWidth = palette.lw;
         ctx.beginPath();
         ctx.moveTo(-10, -halfSpan);
         ctx.lineTo(12, 0);
@@ -824,24 +889,33 @@
         ctx.fill();
         ctx.stroke();
       } else if (tool.type === 'deflector') {
-        const halfLen = tool.length * 0.5;
-        ctx.fillStyle = '#164e63';
-        ctx.strokeStyle = isActive ? '#a5f3fc' : '#22d3ee';
-        ctx.lineWidth = isActive ? 2.6 : 2;
-        ctx.fillRect(-halfLen, -6, tool.length, 12);
-        ctx.strokeRect(-halfLen, -6, tool.length, 12);
+        const halfLen = tool.shape.length * 0.5;
+        const thick = tool.shape.thickness;
+        ctx.fillStyle = palette.fill;
+        ctx.strokeStyle = palette.stroke;
+        ctx.lineWidth = palette.lw;
+        ctx.fillRect(-halfLen, -thick * 0.5, tool.shape.length, thick);
+        ctx.strokeRect(-halfLen, -thick * 0.5, tool.shape.length, thick);
+      }
+
+      // Completed status pip
+      if (state === 'completed') {
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       // Rotation handle
       const handleDist = tool.type === 'splitter' ? 42 : tool.length * 0.5 + 22;
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.6)';
+      ctx.strokeStyle = state === 'selected' ? 'rgba(253, 224, 71, 0.8)' : 'rgba(125, 211, 252, 0.6)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(handleDist, 0);
       ctx.stroke();
 
-      ctx.fillStyle = isActive ? '#fde047' : '#7dd3fc';
+      ctx.fillStyle = palette.handle;
       ctx.beginPath();
       ctx.arc(handleDist, 0, 7, 0, Math.PI * 2);
       ctx.fill();
@@ -849,7 +923,8 @@
       ctx.restore();
 
       if (tool.label) {
-        ctx.fillStyle = isActive ? '#fde047' : '#bae6fd';
+        ctx.fillStyle =
+          state === 'selected' ? '#fde047' : state === 'completed' ? '#6ee7b7' : '#bae6fd';
         ctx.font = 'bold 9px Segoe UI, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(tool.label, tool.x, tool.y - 42);
@@ -928,7 +1003,9 @@
     if (!running) return;
     const pos = getCanvasPos(evt);
     const hit = findHitTool(pos);
+    selectedToolId = hit ? hit.tool.id : null;
     if (hit) {
+      hit.tool.state = 'selected';
       dragTarget = {
         tool: hit.tool,
         mode: hit.mode,
@@ -974,7 +1051,7 @@
   });
 
   resetBtn.addEventListener('click', () => {
-    loadSector(currentSectorIdx);
+    resetSector();
   });
 
   prevBtn.addEventListener('click', () => {
@@ -986,7 +1063,7 @@
   });
 
   replayBtn.addEventListener('click', () => {
-    loadSector(currentSectorIdx);
+    resetSector();
   });
 
   nextSectorBtn.addEventListener('click', () => {
