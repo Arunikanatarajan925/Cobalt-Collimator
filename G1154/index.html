@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cobalt Collimator — Deep-Crust Particle Puzzle</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="hud">
+      <div class="hud-left">
+        <div class="brand">
+          <span class="brand-tag">SECTOR G1154</span>
+          <h1>COBALT COLLIMATOR</h1>
+        </div>
+        <div class="level-badge" id="level-label">SECTOR 01 / 04 — CRUSTAL ENTRY</div>
+      </div>
+
+      <div class="hud-meters">
+        <div class="meter-group">
+          <div class="meter-header">
+            <span>CHUTE α (REFINERY)</span>
+            <span id="chute-a-pct">0%</span>
+          </div>
+          <div class="meter-track">
+            <div class="meter-fill chute-a" id="chute-a-bar"></div>
+          </div>
+        </div>
+
+        <div class="meter-group balance-group">
+          <div class="meter-header">
+            <span>THROUGHPUT BALANCE</span>
+            <span id="balance-status">UNBALANCED</span>
+          </div>
+          <div class="balance-track">
+            <div class="balance-target-zone"></div>
+            <div class="balance-needle" id="balance-needle"></div>
+          </div>
+        </div>
+
+        <div class="meter-group">
+          <div class="meter-header">
+            <span>CHUTE β (STABILIZER)</span>
+            <span id="chute-b-pct">0%</span>
+          </div>
+          <div class="meter-track">
+            <div class="meter-fill chute-b" id="chute-b-bar"></div>
+          </div>
+        </div>
+
+        <div class="meter-group lock-group">
+          <div class="meter-header">
+            <span>CORE LOCK</span>
+            <span id="lock-pct">0%</span>
+          </div>
+          <div class="meter-track">
+            <div class="meter-fill lock-fill" id="lock-bar"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-controls">
+        <button id="reset-btn" class="btn btn-secondary" title="Reset current sector">Reset</button>
+        <button id="prev-btn" class="btn btn-secondary" title="Previous sector">◀</button>
+        <button id="next-btn" class="btn btn-secondary" title="Next sector">▶</button>
+      </div>
+    </header>
+
+    <main id="stage-wrap">
+      <canvas id="game-canvas" width="1200" height="680"></canvas>
+
+      <div id="start-overlay" class="overlay">
+        <div class="overlay-card">
+          <div class="overlay-eyebrow">DEEP-CRUST MINING OPERATIONS // G1154</div>
+          <h2>COBALT COLLIMATOR</h2>
+          <p class="overlay-desc">
+            Narrow the raw particle beam through <strong>cobalt-alloy collimator arrays</strong>,
+            align parallel rays into both target apertures, and balance supply throughput between
+            <strong>Chute α</strong> and <strong>Chute β</strong> while steering clear of
+            <strong>magnetic ore tremors</strong>.
+          </p>
+          <ul class="controls-list">
+            <li><strong>Drag</strong> a collimator or splitter body to reposition it</li>
+            <li><strong>Drag the cyan handle</strong> (or use <strong>Mouse Wheel</strong>) to rotate</li>
+            <li>Keep both chutes supplied &amp; balanced until <strong>Core Lock</strong> reaches 100%</li>
+          </ul>
+          <button id="start-btn" class="btn btn-primary">START EXTRACTION</button>
+        </div>
+      </div>
+
+      <div id="win-overlay" class="overlay hidden">
+        <div class="overlay-card">
+          <div class="overlay-eyebrow">SECTOR STABILIZED</div>
+          <h2 id="win-title">CORE LOCK ACHIEVED</h2>
+          <p id="win-desc" class="overlay-desc">
+            Parallel particle rays aligned and dual-chute throughput balanced.
+          </p>
+          <div class="overlay-actions">
+            <button id="replay-btn" class="btn btn-secondary">Replay Sector</button>
+            <button id="next-sector-btn" class="btn btn-primary">Next Sector</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer id="status-bar">
+      <span id="hint-text">Tip: Drag cobalt-alloy collimators to narrow the beam; steer around pulsing magnetic ore pockets.</span>
+      <span id="particle-stats">Rays: 0 | Alignment: 0%</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
