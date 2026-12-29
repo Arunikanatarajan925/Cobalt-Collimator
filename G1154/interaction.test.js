@@ -125,4 +125,55 @@ assert.strictEqual(evalConstraints(1, 20, 9), false, 'Old skewed tactic FAILS Le
 // Changed tactic: reposition & narrow slit around active tremors to balance both chutes (14/s & 13/s)
 assert.strictEqual(evalConstraints(1, 14, 13), true, 'Balanced tactic passes Level 2');
 
+// 6. Three-phase magnetic ore tremor: warning (before), active (during), recovery (after), and restart
+const TREMOR_WARNING_DUR = 1.5;
+const TREMOR_ACTIVE_DUR = 2.5;
+const TREMOR_RECOVERY_DUR = 2.0;
+const TREMOR_CYCLE_DUR = TREMOR_WARNING_DUR + TREMOR_ACTIVE_DUR + TREMOR_RECOVERY_DUR;
+function getTremorPhase(tr, t) {
+  if (tr.active === false) return { state: 'dormant', deflecting: false, effectiveRadius: tr.radius * 0.85 };
+  const cycleTime = (t + (tr.phase || 0)) % TREMOR_CYCLE_DUR;
+  if (cycleTime < TREMOR_WARNING_DUR) return { state: 'warning', deflecting: false, effectiveRadius: tr.radius };
+  if (cycleTime < TREMOR_WARNING_DUR + TREMOR_ACTIVE_DUR) return { state: 'active', deflecting: true, effectiveRadius: tr.radius };
+  return { state: 'recovery', deflecting: false, effectiveRadius: tr.radius };
+}
+
+function stepParticleThroughTremor(p, tr, t, dt = 0.05) {
+  const phase = getTremorPhase(tr, t);
+  if (phase.deflecting) {
+    const dx = p.x - tr.x;
+    const dy = p.y - tr.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < phase.effectiveRadius && dist > 2) {
+      const force = tr.strength * (1 - dist / phase.effectiveRadius) * dt;
+      p.vx += (-(dy / dist) * 0.85 + (dx / dist) * 0.35) * force;
+      p.vy += ((dx / dist) * 0.85 + (dy / dist) * 0.35) * force;
+      p.collimated = false;
+    }
+  }
+  return phase.state;
+}
+
+const tremor = { x: 448, y: 168, radius: 76, strength: 295, phase: 0, active: true };
+// Just before active (warning at t = 1.0s)
+const pBefore = { x: 448, y: 188, vx: 320, vy: 0, collimated: true };
+assert.strictEqual(stepParticleThroughTremor(pBefore, tremor, 1.0), 'warning');
+assert.strictEqual(pBefore.collimated, true, 'Warning phase does not de-collimate');
+assert.strictEqual(pBefore.vy, 0, 'Warning phase does not deflect');
+
+// During active interval (t = 2.0s)
+const pDuring = { x: 448, y: 188, vx: 320, vy: 0, collimated: true };
+assert.strictEqual(stepParticleThroughTremor(pDuring, tremor, 2.0), 'active');
+assert.strictEqual(pDuring.collimated, false, 'Active surge de-collimates particle');
+assert.notStrictEqual(pDuring.vy, 0, 'Active surge deflects particle');
+
+// After active interval (recovery at t = 4.5s)
+const pAfter = { x: 448, y: 188, vx: 320, vy: 0, collimated: true };
+assert.strictEqual(stepParticleThroughTremor(pAfter, tremor, 4.5), 'recovery');
+assert.strictEqual(pAfter.collimated, true, 'Recovery window does not de-collimate');
+assert.strictEqual(pAfter.vy, 0, 'Recovery window does not deflect');
+
+// Restart restores opening state (t = 0.0s -> warning for phase=0)
+assert.strictEqual(getTremorPhase(tremor, 0).state, 'warning', 'Restart at t=0 restores opening state');
+
 console.log('ALL_G1154_INTERACTION_TESTS_PASSED');

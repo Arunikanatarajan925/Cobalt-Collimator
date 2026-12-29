@@ -44,6 +44,44 @@
   const MAX_PARTICLES = 420;
   const CHUTE_TARGET_RATE = 22; // smoothed particles/sec needed for 100%
 
+  // Magnetic ore tremor cycle durations (warning -> active surge -> recovery)
+  const TREMOR_WARNING_DUR = 1.5;
+  const TREMOR_ACTIVE_DUR = 2.5;
+  const TREMOR_RECOVERY_DUR = 2.0;
+  const TREMOR_CYCLE_DUR = TREMOR_WARNING_DUR + TREMOR_ACTIVE_DUR + TREMOR_RECOVERY_DUR;
+
+  function getTremorPhase(tr, t) {
+    if (tr.active === false) {
+      return { state: 'dormant', progress: 0, effectiveRadius: tr.radius * 0.85, deflecting: false };
+    }
+    const cycleTime = (t + (tr.phase || 0)) % TREMOR_CYCLE_DUR;
+    if (cycleTime < TREMOR_WARNING_DUR) {
+      const progress = cycleTime / TREMOR_WARNING_DUR;
+      return {
+        state: 'warning',
+        progress,
+        effectiveRadius: tr.radius * (0.72 + 0.28 * progress),
+        deflecting: false
+      };
+    }
+    if (cycleTime < TREMOR_WARNING_DUR + TREMOR_ACTIVE_DUR) {
+      const progress = (cycleTime - TREMOR_WARNING_DUR) / TREMOR_ACTIVE_DUR;
+      return {
+        state: 'active',
+        progress,
+        effectiveRadius: tr.radius,
+        deflecting: true
+      };
+    }
+    const progress = (cycleTime - TREMOR_WARNING_DUR - TREMOR_ACTIVE_DUR) / TREMOR_RECOVERY_DUR;
+    return {
+      state: 'recovery',
+      progress,
+      effectiveRadius: tr.radius * (1 - 0.28 * progress),
+      deflecting: false
+    };
+  }
+
   // Separate per-sector constraints table (Level 1 tutorial vs. Level 2+ advanced rules)
   const SECTOR_CONSTRAINTS = {
     0: {
@@ -525,12 +563,14 @@
       p.trail.push({ x: p.x, y: p.y });
       if (p.trail.length > 6) p.trail.shift();
 
-      // Magnetic ore tremor deflection (inactive hazards do not deflect)
+      // Magnetic ore tremor deflection (only during 'active' interval)
       for (let tIdx = 0; tIdx < tremors.length; tIdx++) {
         const tr = tremors[tIdx];
-        if (tr.active === false) continue;
-        const pulse = 0.55 + 0.45 * Math.sin(simTime * tr.pulseSpeed + tr.phase);
-        const effRadius = tr.radius * (0.85 + 0.2 * pulse);
+        const phaseInfo = getTremorPhase(tr, elapsedTime);
+        tr.phaseState = phaseInfo.state;
+        if (!phaseInfo.deflecting) continue;
+        const pulse = 0.7 + 0.3 * Math.sin(elapsedTime * tr.pulseSpeed * 2.2);
+        const effRadius = phaseInfo.effectiveRadius;
         const dx = p.x - tr.x;
         const dy = p.y - tr.y;
         const distSq = dx * dx + dy * dy;
@@ -878,15 +918,18 @@
       ctx.fill();
     }
 
-    // Magnetic ore tremors (inactive hazards shown dimmed in background)
+    // Magnetic ore tremors (dormant, warning, active surge, recovery)
     for (let i = 0; i < tremors.length; i++) {
       const tr = tremors[i];
-      if (tr.active === false) {
+      const phaseInfo = getTremorPhase(tr, elapsedTime);
+      tr.phaseState = phaseInfo.state;
+
+      if (phaseInfo.state === 'dormant') {
         ctx.strokeStyle = 'rgba(100, 116, 139, 0.22)';
         ctx.lineWidth = 1;
         ctx.setLineDash([4, 6]);
         ctx.beginPath();
-        ctx.arc(tr.x, tr.y, tr.radius * 0.85, 0, Math.PI * 2);
+        ctx.arc(tr.x, tr.y, phaseInfo.effectiveRadius, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
 
@@ -905,40 +948,91 @@
         continue;
       }
 
-      const pulse = 0.55 + 0.45 * Math.sin(simTime * tr.pulseSpeed + tr.phase);
-      const effRadius = tr.radius * (0.85 + 0.2 * pulse);
+      const effRadius = phaseInfo.effectiveRadius;
+      if (phaseInfo.state === 'warning') {
+        // Visible warning phase: pulsing yellow-amber ring + countdown arc
+        const blink = 0.5 + 0.5 * Math.sin(simTime * 10);
+        ctx.strokeStyle = `rgba(250, 204, 21, ${0.45 + 0.45 * blink})`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 5]);
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, effRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
 
-      const grad = ctx.createRadialGradient(tr.x, tr.y, 10, tr.x, tr.y, effRadius);
-      grad.addColorStop(0, `rgba(239, 68, 68, ${0.32 * pulse})`);
-      grad.addColorStop(0.55, `rgba(245, 158, 11, ${0.14 * pulse})`);
-      grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(tr.x, tr.y, effRadius, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 22, -Math.PI / 2, -Math.PI / 2 + phaseInfo.progress * Math.PI * 2);
+        ctx.stroke();
 
-      // Seismic ring
-      ctx.strokeStyle = `rgba(245, 158, 11, ${0.35 + 0.35 * pulse})`;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath();
-      ctx.arc(tr.x, tr.y, effRadius * 0.92, simTime * 0.4, simTime * 0.4 + Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
+        ctx.fillStyle = '#422006';
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
 
-      // Ore core
-      ctx.fillStyle = '#451a03';
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(tr.x, tr.y, 16, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 8.5px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('WARNING', tr.x, tr.y + 3);
+      } else if (phaseInfo.state === 'active') {
+        // Active surge interval: crimson/amber magnetic field
+        const pulse = 0.7 + 0.3 * Math.sin(simTime * 8 + tr.phase);
+        const grad = ctx.createRadialGradient(tr.x, tr.y, 10, tr.x, tr.y, effRadius);
+        grad.addColorStop(0, `rgba(239, 68, 68, ${0.42 * pulse})`);
+        grad.addColorStop(0.55, `rgba(245, 158, 11, ${0.18 * pulse})`);
+        grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, effRadius, 0, Math.PI * 2);
+        ctx.fill();
 
-      ctx.fillStyle = '#fcd34d';
-      ctx.font = 'bold 9px Segoe UI, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('TREMOR', tr.x, tr.y + 3);
+        ctx.strokeStyle = `rgba(239, 68, 68, ${0.6 + 0.35 * pulse})`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, effRadius * 0.94, simTime * 0.8, simTime * 0.8 + Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#450a0a';
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fecaca';
+        ctx.font = 'bold 8px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('TREMOR', tr.x, tr.y + 3);
+      } else {
+        // Recovery window: cooling cyan/slate ring
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 7]);
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, effRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = 'bold 8px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('RECOVERY', tr.x, tr.y + 3);
+      }
     }
 
     // Basalt pillars / obstacles
