@@ -293,6 +293,17 @@
   const MIN_SLIT_WIDTH = 16;
   const MAX_SLIT_WIDTH = 64;
 
+  // Reduced motion preference
+  const motionQuery = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
+  let prefersReducedMotion = Boolean(motionQuery && motionQuery.matches);
+  if (motionQuery && typeof motionQuery.addEventListener === 'function') {
+    motionQuery.addEventListener('change', (e) => {
+      prefersReducedMotion = Boolean(e.matches);
+    });
+  }
+
   // Interaction state
   let dragTarget = null; // { tool, mode: 'move' | 'rotate' | 'slit', offsetX, offsetY }
   let hoveredTool = null;
@@ -338,6 +349,10 @@
       shape,
       state: 'idle', // 'idle' | 'selected' | 'completed'
       hitCooldown: 0,
+      invalidCueTimer: 0,
+      invalidReason: '',
+      renderAngle: t.angle,
+      renderSlitWidth: t.slitWidth || 0,
       reset: { x: t.x, y: t.y, angle: t.angle, slitWidth: t.slitWidth, state: 'idle' }
     };
   }
@@ -348,12 +363,16 @@
       tool.x = tool.reset.x;
       tool.y = tool.reset.y;
       tool.angle = tool.reset.angle;
+      tool.renderAngle = tool.reset.angle;
       if (tool.type === 'collimator') {
         tool.slitWidth = tool.reset.slitWidth;
         tool.shape.slitWidth = tool.reset.slitWidth;
+        tool.renderSlitWidth = tool.reset.slitWidth;
       }
       tool.state = tool.reset.state;
       tool.hitCooldown = 0;
+      tool.invalidCueTimer = 0;
+      tool.invalidReason = '';
     }
     chutes.forEach((c) => {
       c.hits = 0;
@@ -756,6 +775,20 @@
     for (let i = 0; i < tools.length; i++) {
       const tool = tools[i];
       tool.hitCooldown = Math.max(0, tool.hitCooldown - dt);
+      tool.invalidCueTimer = Math.max(0, tool.invalidCueTimer - dt);
+
+      // Animate visual angle & slitWidth toward logical collision state (instant under reduced motion)
+      if (prefersReducedMotion) {
+        tool.renderAngle = tool.angle;
+        if (tool.type === 'collimator') tool.renderSlitWidth = tool.slitWidth;
+      } else {
+        const ease = 1 - Math.exp(-dt * 22);
+        tool.renderAngle += angleDiff(tool.angle, tool.renderAngle) * ease;
+        if (tool.type === 'collimator') {
+          tool.renderSlitWidth += (tool.slitWidth - tool.renderSlitWidth) * ease;
+        }
+      }
+
       if (selectedToolId === tool.id || (dragTarget && dragTarget.tool.id === tool.id)) {
         tool.state = 'selected';
       } else if (sectorWon || tool.hitCooldown > 0) {
@@ -1230,25 +1263,45 @@
     }
     ctx.globalAlpha = 1;
 
-    // Player tools (collimators, splitters, deflectors) with idle / selected / completed states
+    // Player tools (collimators, splitters, deflectors) with idle / selected / completed / invalid states
     for (let i = 0; i < tools.length; i++) {
       const tool = tools[i];
       const isHovered = hoveredTool && hoveredTool.id === tool.id;
       const state = tool.state; // 'idle' | 'selected' | 'completed'
+      const hasInvalidCue = tool.invalidCueTimer > 0;
+      const shakeX = hasInvalidCue && !prefersReducedMotion
+        ? Math.sin(simTime * 55) * 3.5 * (tool.invalidCueTimer / 0.38)
+        : 0;
 
-      const palette =
-        state === 'selected'
+      const palette = hasInvalidCue
+        ? { fill: '#450a0a', stroke: '#ef4444', handle: '#ef4444', lw: 3.0 }
+        : state === 'selected'
           ? { fill: '#283c5f', stroke: '#fde047', handle: '#fde047', lw: 2.8 }
           : state === 'completed'
             ? { fill: '#0f3d3e', stroke: '#34d399', handle: '#34d399', lw: 2.4 }
             : { fill: '#1b3456', stroke: isHovered ? '#7dd3fc' : '#38bdf8', handle: '#7dd3fc', lw: isHovered ? 2.3 : 1.8 };
 
-      ctx.save();
-      ctx.translate(tool.x, tool.y);
-      ctx.rotate(tool.angle);
+      const drawAngle = prefersReducedMotion ? tool.angle : tool.renderAngle;
+      const drawSlit = tool.type === 'collimator'
+        ? (prefersReducedMotion ? tool.slitWidth : tool.renderSlitWidth)
+        : 0;
 
-      // Selected aura ring
-      if (state === 'selected') {
+      ctx.save();
+      ctx.translate(tool.x + shakeX, tool.y);
+      ctx.rotate(drawAngle);
+
+      // Clear success outline on stabilized / aligned tools
+      if (state === 'completed' && !hasInvalidCue) {
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+        ctx.lineWidth = 2;
+        const haloR = tool.type === 'collimator'
+          ? Math.max(tool.shape.length * 0.55, drawSlit * 0.5 + tool.shape.thickness + 6)
+          : tool.shape.length * 0.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (state === 'selected' && !hasInvalidCue) {
+        // Selected aura ring
         ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)';
         ctx.lineWidth = 1.5;
         ctx.setLineDash([5, 4]);
@@ -1260,7 +1313,7 @@
 
       if (tool.type === 'collimator') {
         const halfLen = tool.shape.length * 0.5;
-        const halfSlit = tool.shape.slitWidth * 0.5;
+        const halfSlit = drawSlit * 0.5;
         const thick = tool.shape.thickness;
         ctx.fillStyle = palette.fill;
         ctx.strokeStyle = palette.stroke;
@@ -1272,17 +1325,21 @@
         ctx.fillRect(-halfLen, halfSlit, tool.shape.length, thick);
         ctx.strokeRect(-halfLen, halfSlit, tool.shape.length, thick);
 
-        // Collimator axis arrow
-        ctx.strokeStyle = state === 'completed' ? 'rgba(52, 211, 153, 0.65)' : 'rgba(125, 211, 252, 0.4)';
+        // Collimator axis arrow (animated dash offset when active & motion allowed)
+        ctx.strokeStyle = state === 'completed' ? 'rgba(52, 211, 153, 0.7)' : 'rgba(125, 211, 252, 0.4)';
         ctx.setLineDash([4, 4]);
+        if (state === 'completed' && !prefersReducedMotion) {
+          ctx.lineDashOffset = -simTime * 28;
+        }
         ctx.beginPath();
         ctx.moveTo(-halfLen - 10, 0);
         ctx.lineTo(halfLen + 14, 0);
         ctx.stroke();
+        ctx.lineDashOffset = 0;
         ctx.setLineDash([]);
 
         // Slit-width jaw pip (draggable to adjust slitWidth)
-        ctx.fillStyle = state === 'selected' ? '#fde047' : '#bae6fd';
+        ctx.fillStyle = hasInvalidCue ? '#ef4444' : state === 'selected' ? '#fde047' : '#bae6fd';
         ctx.fillRect(-7, -halfSlit - thick - 4, 14, 5);
         ctx.fillRect(-7, halfSlit + thick - 1, 14, 5);
       } else if (tool.type === 'splitter') {
@@ -1332,11 +1389,17 @@
       ctx.restore();
 
       if (tool.label) {
-        ctx.fillStyle =
-          state === 'selected' ? '#fde047' : state === 'completed' ? '#6ee7b7' : '#bae6fd';
+        ctx.fillStyle = hasInvalidCue
+          ? '#fca5a5'
+          : state === 'selected' ? '#fde047' : state === 'completed' ? '#6ee7b7' : '#bae6fd';
         ctx.font = 'bold 9px Segoe UI, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(tool.label, tool.x, tool.y - 42);
+        ctx.fillText(hasInvalidCue ? tool.invalidReason : tool.label, tool.x + shakeX, tool.y - 42);
+      } else if (hasInvalidCue) {
+        ctx.fillStyle = '#fca5a5';
+        ctx.font = 'bold 9px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(tool.invalidReason, tool.x + shakeX, tool.y - 42);
       }
     }
 
@@ -1392,17 +1455,37 @@
     return mapClientToCanvas(evt.clientX, evt.clientY);
   }
 
-  // Shared collimator control actions (exact state checks, used by keyboard & pointer)
+  // Shared collimator control actions (exact state checks, invalid-action cue, used by keyboard & pointer)
+  function triggerInvalidCue(tool, reason) {
+    if (!tool) return;
+    tool.invalidCueTimer = 0.38;
+    tool.invalidReason = reason;
+  }
+
   function adjustBeamDirection(tool, dir) {
-    if (!running || sectorWon || sectorFailed || !tool || (dir !== -1 && dir !== 1)) return false;
+    if (!running || sectorWon || sectorFailed || !tool || (dir !== -1 && dir !== 1)) {
+      triggerInvalidCue(tool, 'LOCKED');
+      return false;
+    }
     tool.angle += dir * ANGLE_STEP;
     firstInteractionDone = true;
     return true;
   }
 
   function adjustSlitWidth(tool, dir) {
-    if (!running || sectorWon || sectorFailed || !tool || tool.type !== 'collimator' || (dir !== -1 && dir !== 1)) return false;
+    if (!running || sectorWon || sectorFailed || !tool || (dir !== -1 && dir !== 1)) {
+      triggerInvalidCue(tool, 'LOCKED');
+      return false;
+    }
+    if (tool.type !== 'collimator') {
+      triggerInvalidCue(tool, 'NO SLIT');
+      return false;
+    }
     const next = Math.max(MIN_SLIT_WIDTH, Math.min(MAX_SLIT_WIDTH, tool.slitWidth + dir * SLIT_STEP));
+    if (next === tool.slitWidth) {
+      triggerInvalidCue(tool, dir < 0 ? 'MIN SLIT' : 'MAX SLIT');
+      return false;
+    }
     tool.slitWidth = next;
     tool.shape.slitWidth = next;
     firstInteractionDone = true;

@@ -368,3 +368,11 @@ html, body {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   color: #93c5fd;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .meter-fill,
+  .balance-needle,
+  .btn {
+    transition: none;
+  }
+}
