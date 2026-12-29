@@ -1058,21 +1058,6 @@
       ctx.stroke();
     }
 
-    // Corner alignment brackets for 960x540 playfield
-    const bLen = 18;
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    // Top-left (0, 0)
-    ctx.moveTo(2, bLen); ctx.lineTo(2, 2); ctx.lineTo(bLen, 2);
-    // Top-right (960, 0)
-    ctx.moveTo(W - bLen, 2); ctx.lineTo(W - 2, 2); ctx.lineTo(W - 2, bLen);
-    // Bottom-left (0, 540)
-    ctx.moveTo(2, H - bLen); ctx.lineTo(2, H - 2); ctx.lineTo(bLen, H - 2);
-    // Bottom-right (960, 540)
-    ctx.moveTo(W - bLen, H - 2); ctx.lineTo(W - 2, H - 2); ctx.lineTo(W - 2, H - bLen);
-    ctx.stroke();
-
     // Cobalt crystal flecks in rock
     for (let i = 0; i < bgNodes.length; i++) {
       const n = bgNodes[i];
