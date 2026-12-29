@@ -68,7 +68,7 @@
     </header>
 
     <main id="stage-wrap">
-      <canvas id="game-canvas" width="1200" height="680"></canvas>
+      <canvas id="game-canvas" width="960" height="540"></canvas>
 
       <div id="start-overlay" class="overlay">
         <div class="overlay-card">
@@ -105,8 +105,11 @@
     </main>
 
     <footer id="status-bar">
-      <span id="hint-text">Tip: Drag cobalt-alloy collimators to narrow the beam; steer around pulsing magnetic ore pockets.</span>
-      <span id="particle-stats">Rays: 0 | Alignment: 0%</span>
+      <div id="instructions-bar">
+        <strong>Controls:</strong> Drag body to move · Drag cyan handle or scroll to rotate · Avoid magnetic ore tremors
+      </div>
+      <span id="hint-text">Align parallel rays into both chutes.</span>
+      <span id="particle-stats">Rays: 0 | Collimated: 0% | Throughput: 0/s</span>
     </footer>
   </div>
 

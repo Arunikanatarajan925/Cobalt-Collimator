@@ -2,10 +2,13 @@
   'use strict';
 
   const canvas = document.getElementById('game-canvas');
+  const stageWrap = document.getElementById('stage-wrap');
   const ctx = canvas.getContext('2d');
 
-  const W = canvas.width;   // 1200
-  const H = canvas.height;  // 680
+  const W = 960;
+  const H = 540;
+  canvas.width = W;
+  canvas.height = H;
 
   // UI elements
   const startOverlay = document.getElementById('start-overlay');
@@ -37,103 +40,103 @@
   const MAX_PARTICLES = 420;
   const CHUTE_TARGET_RATE = 22; // smoothed particles/sec needed for 100%
 
-  // Sectors (Levels)
+  // Sectors (Levels) — laid out in 960x540 logical space
   const SECTORS = [
     {
       name: 'SECTOR 01 / 04 — CRUSTAL ENTRY',
-      hint: 'Place collimators to narrow the wide beam, then split & steer parallel rays into Chute α and Chute β.',
-      emitter: { x: 95, y: 340, angle: 0, spread: 0.42 },
+      hint: 'Narrow the beam with collimators, split it, and steer parallel rays into Chute α and Chute β.',
+      emitter: { x: 76, y: 270, angle: 0, spread: 0.42 },
       chutes: [
-        { id: 'A', label: 'CHUTE α', x: 1095, y: 185, angle: Math.PI, width: 62, color: '#38bdf8' },
-        { id: 'B', label: 'CHUTE β', x: 1095, y: 495, angle: Math.PI, width: 62, color: '#34d399' }
+        { id: 'A', label: 'CHUTE α', x: 876, y: 148, angle: Math.PI, width: 54, color: '#38bdf8' },
+        { id: 'B', label: 'CHUTE β', x: 876, y: 392, angle: Math.PI, width: 54, color: '#34d399' }
       ],
       tremors: [
-        { x: 640, y: 340, radius: 105, strength: 260, pulseSpeed: 1.6, phase: 0 }
+        { x: 512, y: 270, radius: 84, strength: 250, pulseSpeed: 1.6, phase: 0 }
       ],
       obstacles: [
-        { x: 470, y: 80, w: 36, h: 120 },
-        { x: 470, y: 480, w: 36, h: 120 }
+        { x: 376, y: 64, w: 28, h: 96 },
+        { x: 376, y: 380, w: 28, h: 96 }
       ],
       tools: [
-        { type: 'collimator', x: 255, y: 340, angle: 0, slitWidth: 44, length: 92 },
-        { type: 'splitter', x: 430, y: 340, angle: 0, length: 96 },
-        { type: 'collimator', x: 830, y: 205, angle: -0.06, slitWidth: 38, length: 86 },
-        { type: 'collimator', x: 830, y: 475, angle: 0.06, slitWidth: 38, length: 86 }
+        { type: 'collimator', x: 204, y: 270, angle: 0, slitWidth: 38, length: 78 },
+        { type: 'splitter', x: 344, y: 270, angle: 0, length: 82 },
+        { type: 'collimator', x: 664, y: 162, angle: -0.06, slitWidth: 34, length: 74 },
+        { type: 'collimator', x: 664, y: 378, angle: 0.06, slitWidth: 34, length: 74 }
       ]
     },
     {
       name: 'SECTOR 02 / 04 — BASALT FAULT',
-      hint: 'Twin magnetic ore pockets bend stray beams. Chain collimators to keep rays parallel before entering apertures.',
-      emitter: { x: 95, y: 220, angle: 0.14, spread: 0.46 },
+      hint: 'Twin magnetic ore pockets bend stray beams. Chain collimators to keep rays parallel.',
+      emitter: { x: 76, y: 176, angle: 0.14, spread: 0.46 },
       chutes: [
-        { id: 'A', label: 'CHUTE α', x: 1095, y: 165, angle: Math.PI, width: 54, color: '#38bdf8' },
-        { id: 'B', label: 'CHUTE β', x: 1095, y: 515, angle: Math.PI, width: 54, color: '#34d399' }
+        { id: 'A', label: 'CHUTE α', x: 876, y: 132, angle: Math.PI, width: 48, color: '#38bdf8' },
+        { id: 'B', label: 'CHUTE β', x: 876, y: 408, angle: Math.PI, width: 48, color: '#34d399' }
       ],
       tremors: [
-        { x: 560, y: 210, radius: 95, strength: 310, pulseSpeed: 2.1, phase: 0.4 },
-        { x: 700, y: 430, radius: 110, strength: 330, pulseSpeed: 1.8, phase: 2.1 }
+        { x: 448, y: 168, radius: 76, strength: 295, pulseSpeed: 2.1, phase: 0.4 },
+        { x: 560, y: 340, radius: 88, strength: 315, pulseSpeed: 1.8, phase: 2.1 }
       ],
       obstacles: [
-        { x: 870, y: 300, w: 40, h: 90 }
+        { x: 696, y: 238, w: 32, h: 74 }
       ],
       tools: [
-        { type: 'collimator', x: 245, y: 245, angle: 0.12, slitWidth: 42, length: 92 },
-        { type: 'splitter', x: 405, y: 280, angle: 0.08, length: 98 },
-        { type: 'collimator', x: 775, y: 165, angle: 0, slitWidth: 34, length: 86 },
-        { type: 'collimator', x: 880, y: 515, angle: 0.04, slitWidth: 34, length: 86 },
-        { type: 'deflector', x: 540, y: 470, angle: 0.15, length: 104 }
+        { type: 'collimator', x: 196, y: 196, angle: 0.12, slitWidth: 36, length: 78 },
+        { type: 'splitter', x: 324, y: 224, angle: 0.08, length: 82 },
+        { type: 'collimator', x: 620, y: 132, angle: 0, slitWidth: 30, length: 74 },
+        { type: 'collimator', x: 704, y: 408, angle: 0.04, slitWidth: 30, length: 74 },
+        { type: 'deflector', x: 432, y: 374, angle: 0.15, length: 88 }
       ]
     },
     {
       name: 'SECTOR 03 / 04 — SEISMIC VEIN',
-      hint: 'Pulsing magnetic tremors surge rhythmically. Route around the central ore core using deflectors and collimators.',
-      emitter: { x: 95, y: 340, angle: 0, spread: 0.5 },
+      hint: 'Pulsing magnetic tremors surge rhythmically. Route around the central ore core.',
+      emitter: { x: 76, y: 270, angle: 0, spread: 0.5 },
       chutes: [
-        { id: 'A', label: 'CHUTE α', x: 1095, y: 150, angle: Math.PI, width: 50, color: '#38bdf8' },
-        { id: 'B', label: 'CHUTE β', x: 1095, y: 530, angle: Math.PI, width: 50, color: '#34d399' }
+        { id: 'A', label: 'CHUTE α', x: 876, y: 120, angle: Math.PI, width: 44, color: '#38bdf8' },
+        { id: 'B', label: 'CHUTE β', x: 876, y: 420, angle: Math.PI, width: 44, color: '#34d399' }
       ],
       tremors: [
-        { x: 580, y: 340, radius: 130, strength: 390, pulseSpeed: 2.6, phase: 0 },
-        { x: 850, y: 295, radius: 85, strength: 290, pulseSpeed: 3.1, phase: 1.5 },
-        { x: 850, y: 410, radius: 85, strength: 290, pulseSpeed: 2.4, phase: 3.0 }
+        { x: 464, y: 270, radius: 104, strength: 370, pulseSpeed: 2.6, phase: 0 },
+        { x: 680, y: 234, radius: 68, strength: 275, pulseSpeed: 3.1, phase: 1.5 },
+        { x: 680, y: 326, radius: 68, strength: 275, pulseSpeed: 2.4, phase: 3.0 }
       ],
       obstacles: [
-        { x: 420, y: 110, w: 34, h: 100 },
-        { x: 420, y: 470, w: 34, h: 100 }
+        { x: 336, y: 88, w: 28, h: 80 },
+        { x: 336, y: 372, w: 28, h: 80 }
       ],
       tools: [
-        { type: 'collimator', x: 230, y: 340, angle: 0, slitWidth: 40, length: 92 },
-        { type: 'splitter', x: 365, y: 340, angle: 0, length: 98 },
-        { type: 'deflector', x: 540, y: 155, angle: 0.05, length: 104 },
-        { type: 'deflector', x: 540, y: 525, angle: -0.05, length: 104 },
-        { type: 'collimator', x: 930, y: 150, angle: 0, slitWidth: 32, length: 84 },
-        { type: 'collimator', x: 930, y: 530, angle: 0, slitWidth: 32, length: 84 }
+        { type: 'collimator', x: 184, y: 270, angle: 0, slitWidth: 34, length: 78 },
+        { type: 'splitter', x: 292, y: 270, angle: 0, length: 82 },
+        { type: 'deflector', x: 432, y: 124, angle: 0.05, length: 88 },
+        { type: 'deflector', x: 432, y: 416, angle: -0.05, length: 88 },
+        { type: 'collimator', x: 744, y: 120, angle: 0, slitWidth: 28, length: 72 },
+        { type: 'collimator', x: 744, y: 420, angle: 0, slitWidth: 28, length: 72 }
       ]
     },
     {
       name: 'SECTOR 04 / 04 — DEEP-CRUST CORE',
       hint: 'High-precision parallel alignment required! Balance both output chutes through narrow apertures.',
-      emitter: { x: 95, y: 500, angle: -0.22, spread: 0.5 },
+      emitter: { x: 76, y: 396, angle: -0.22, spread: 0.5 },
       chutes: [
-        { id: 'A', label: 'CHUTE α', x: 1095, y: 160, angle: Math.PI, width: 46, color: '#38bdf8' },
-        { id: 'B', label: 'CHUTE β', x: 1095, y: 510, angle: Math.PI, width: 46, color: '#34d399' }
+        { id: 'A', label: 'CHUTE α', x: 876, y: 128, angle: Math.PI, width: 42, color: '#38bdf8' },
+        { id: 'B', label: 'CHUTE β', x: 876, y: 404, angle: Math.PI, width: 42, color: '#34d399' }
       ],
       tremors: [
-        { x: 490, y: 360, radius: 115, strength: 360, pulseSpeed: 2.5, phase: 0 },
-        { x: 760, y: 240, radius: 100, strength: 340, pulseSpeed: 2.9, phase: 1.4 },
-        { x: 830, y: 460, radius: 95, strength: 320, pulseSpeed: 2.2, phase: 2.8 }
+        { x: 392, y: 286, radius: 92, strength: 340, pulseSpeed: 2.5, phase: 0 },
+        { x: 608, y: 192, radius: 80, strength: 320, pulseSpeed: 2.9, phase: 1.4 },
+        { x: 664, y: 366, radius: 76, strength: 300, pulseSpeed: 2.2, phase: 2.8 }
       ],
       obstacles: [
-        { x: 640, y: 320, w: 42, h: 120 },
-        { x: 350, y: 90, w: 34, h: 110 }
+        { x: 512, y: 254, w: 34, h: 96 },
+        { x: 280, y: 72, w: 28, h: 88 }
       ],
       tools: [
-        { type: 'collimator', x: 235, y: 465, angle: -0.22, slitWidth: 38, length: 90 },
-        { type: 'splitter', x: 375, y: 430, angle: -0.15, length: 98 },
-        { type: 'deflector', x: 560, y: 170, angle: 0.08, length: 106 },
-        { type: 'deflector', x: 630, y: 535, angle: -0.05, length: 106 },
-        { type: 'collimator', x: 935, y: 160, angle: 0, slitWidth: 30, length: 82 },
-        { type: 'collimator', x: 935, y: 510, angle: 0, slitWidth: 30, length: 82 }
+        { type: 'collimator', x: 188, y: 370, angle: -0.22, slitWidth: 32, length: 76 },
+        { type: 'splitter', x: 300, y: 342, angle: -0.15, length: 82 },
+        { type: 'deflector', x: 448, y: 136, angle: 0.08, length: 90 },
+        { type: 'deflector', x: 504, y: 424, angle: -0.05, length: 90 },
+        { type: 'collimator', x: 748, y: 128, angle: 0, slitWidth: 26, length: 70 },
+        { type: 'collimator', x: 748, y: 404, angle: 0, slitWidth: 26, length: 70 }
       ]
     }
   ];
@@ -526,6 +529,21 @@
       ctx.stroke();
     }
 
+    // Corner alignment brackets for 960x540 playfield
+    const bLen = 18;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    // Top-left (0, 0)
+    ctx.moveTo(2, bLen); ctx.lineTo(2, 2); ctx.lineTo(bLen, 2);
+    // Top-right (960, 0)
+    ctx.moveTo(W - bLen, 2); ctx.lineTo(W - 2, 2); ctx.lineTo(W - 2, bLen);
+    // Bottom-left (0, 540)
+    ctx.moveTo(2, H - bLen); ctx.lineTo(2, H - 2); ctx.lineTo(bLen, H - 2);
+    // Bottom-right (960, 540)
+    ctx.moveTo(W - bLen, H - 2); ctx.lineTo(W - 2, H - 2); ctx.lineTo(W - 2, H - bLen);
+    ctx.stroke();
+
     // Cobalt crystal flecks in rock
     for (let i = 0; i < bgNodes.length; i++) {
       const n = bgNodes[i];
@@ -741,15 +759,27 @@
     }
   }
 
-  // Pointer helpers
-  function getCanvasPos(evt) {
+  // Fit 960x540 logical canvas inside #stage-wrap while preserving 16:9 aspect ratio
+  function fitCanvasToStage() {
+    const pad = 14;
+    const availW = Math.max(320, stageWrap.clientWidth - pad);
+    const availH = Math.max(180, stageWrap.clientHeight - pad);
+    const scale = Math.min(availW / W, availH / H);
+    canvas.style.width = `${Math.floor(W * scale)}px`;
+    canvas.style.height = `${Math.floor(H * scale)}px`;
+  }
+
+  // Map client pointer coordinates through canvas bounding rectangle to 960x540 logical space
+  function mapClientToCanvas(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    const scaleX = W / rect.width;
-    const scaleY = H / rect.height;
     return {
-      x: (evt.clientX - rect.left) * scaleX,
-      y: (evt.clientY - rect.top) * scaleY
+      x: ((clientX - rect.left) / rect.width) * W,
+      y: ((clientY - rect.top) / rect.height) * H
     };
+  }
+
+  function getCanvasPos(evt) {
+    return mapClientToCanvas(evt.clientX, evt.clientY);
   }
 
   function findHitTool(pos) {
@@ -787,8 +817,8 @@
     const pos = getCanvasPos(evt);
     if (dragTarget) {
       if (dragTarget.mode === 'move') {
-        dragTarget.tool.x = Math.max(150, Math.min(W - 150, pos.x - dragTarget.offsetX));
-        dragTarget.tool.y = Math.max(60, Math.min(H - 60, pos.y - dragTarget.offsetY));
+        dragTarget.tool.x = Math.max(115, Math.min(W - 115, pos.x - dragTarget.offsetX));
+        dragTarget.tool.y = Math.max(46, Math.min(H - 46, pos.y - dragTarget.offsetY));
       } else {
         dragTarget.tool.angle = Math.atan2(pos.y - dragTarget.tool.y, pos.x - dragTarget.tool.x);
       }
@@ -848,6 +878,9 @@
     requestAnimationFrame(frame);
   }
 
+  window.addEventListener('resize', fitCanvasToStage);
+
+  fitCanvasToStage();
   loadSector(0);
   requestAnimationFrame(frame);
 })();
