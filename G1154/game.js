@@ -29,6 +29,9 @@
   const balanceStatusEl = document.getElementById('balance-status');
   const lockPctEl = document.getElementById('lock-pct');
   const lockBar = document.getElementById('lock-bar');
+  const hudStatsEl = document.getElementById('hud-stats');
+  const scoreValEl = document.getElementById('score-val');
+  const elapsedValEl = document.getElementById('elapsed-val');
   const hintText = document.getElementById('hint-text');
   const particleStats = document.getElementById('particle-stats');
   const winTitle = document.getElementById('win-title');
@@ -166,6 +169,8 @@
   let alignedCount = 0;
   let totalDelivered = 0;
   let lockProgress = 0;
+  let elapsedTime = 0;
+  let score = 0;
 
   // Control step constants (shared by keyboard & pointer actions)
   const ANGLE_STEP = 0.06;
@@ -249,7 +254,10 @@
     alignedCount = 0;
     totalDelivered = 0;
     lockProgress = 0;
+    elapsedTime = 0;
+    score = 0;
     sectorWon = false;
+    hudStatsEl.classList.remove('frozen');
     dragTarget = null;
     selectedToolId = null;
     firstInteractionDone = false;
@@ -436,6 +444,8 @@
 
   function stepPhysics(dt) {
     simTime += dt;
+    if (sectorWon) return; // Freeze simulation & HUD readout on completion
+    elapsedTime += dt;
 
     // Emit particles
     emitAccumulator += EMIT_RATE * dt;
@@ -591,6 +601,7 @@
             if (ch.id === 'A') frameHitsA += 1;
             else frameHitsB += 1;
             ch.clearedCount += 1;
+            score += 10;
             frameAligned += 1;
             ch.glow = Math.min(1, ch.glow + 0.14);
             spawnSpark(ch.x - 6, p.y, ch.color, 2);
@@ -662,7 +673,10 @@
 
       if (lockProgress >= 100) {
         sectorWon = true;
+        hudStatsEl.classList.add('frozen');
+        updateHUD(pctA, pctB, shareA, isBalanced, bothSupplied);
         showWinOverlay();
+        return;
       }
     }
 
@@ -692,6 +706,8 @@
 
     lockPctEl.textContent = `${Math.round(lockProgress)}%`;
     lockBar.style.width = `${Math.min(100, lockProgress)}%`;
+    scoreValEl.textContent = `${score}`;
+    elapsedValEl.textContent = `${elapsedTime.toFixed(1)}s`;
 
     const collimatedNow = particles.filter((p) => p.collimated).length;
     if (firstInteractionDone && !firstHintDismissed && collimatedNow >= 8) {

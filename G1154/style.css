@@ -170,6 +170,45 @@ html, body {
   transition: left 90ms linear;
 }
 
+.hud-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stat-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  background: #070c15;
+  border: 1px solid #1e334f;
+  border-radius: 7px;
+  padding: 4px 10px;
+  min-width: 64px;
+}
+
+.stat-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.stat-value {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.hud-stats.frozen .stat-pill {
+  border-color: #34d399;
+}
+
+.hud-stats.frozen .stat-value {
+  color: #6ee7b7;
+}
+
 .hud-controls {
   display: flex;
   align-items: center;
