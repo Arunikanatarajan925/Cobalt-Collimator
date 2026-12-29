@@ -209,6 +209,14 @@ html, body {
   color: #6ee7b7;
 }
 
+.hud-stats.cue-valid .stat-pill {
+  border-color: #38bdf8;
+}
+
+.hud-stats.cue-warning .stat-pill {
+  border-color: #f59e0b;
+}
+
 .hud-controls {
   display: flex;
   align-items: center;

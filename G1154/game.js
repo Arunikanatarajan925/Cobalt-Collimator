@@ -14,6 +14,7 @@
   const startOverlay = document.getElementById('start-overlay');
   const winOverlay = document.getElementById('win-overlay');
   const startBtn = document.getElementById('start-btn');
+  const muteBtn = document.getElementById('mute-btn');
   const resetBtn = document.getElementById('reset-btn');
   const prevBtn = document.getElementById('prev-btn');
   const nextBtn = document.getElementById('next-btn');
@@ -304,6 +305,96 @@
     });
   }
 
+  // Web Audio cue synthesizer (unlocked after user input, muteable, with visual equivalents)
+  let audioCtx = null;
+  let audioUnlocked = false;
+  let muted = false;
+  let lastValidCueAt = -1;
+  let lastWarningCueAt = -1;
+  let visualCueTimer = 0;
+  let visualCueType = '';
+
+  function unlockAudio() {
+    audioUnlocked = true;
+    if (muted) return;
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) return;
+    if (!audioCtx) {
+      audioCtx = new AudioCtor();
+    }
+    if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+      audioCtx.resume();
+    }
+  }
+
+  function triggerVisualCue(type) {
+    visualCueType = type;
+    visualCueTimer = 0.28;
+    hudStatsEl.classList.remove('cue-valid', 'cue-warning');
+    if (type === 'valid') hudStatsEl.classList.add('cue-valid');
+    else if (type === 'warning') hudStatsEl.classList.add('cue-warning');
+  }
+
+  function playCue(type) {
+    triggerVisualCue(type);
+    if (muted || !audioUnlocked || !audioCtx) return;
+
+    const now = audioCtx.currentTime;
+    if (type === 'valid') {
+      if (simTime - lastValidCueAt < 0.08) return;
+      lastValidCueAt = simTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(660, now + 0.06);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.075);
+    } else if (type === 'warning') {
+      if (simTime - lastWarningCueAt < 0.45) return;
+      lastWarningCueAt = simTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(195, now);
+      osc.frequency.linearRampToValueAtTime(145, now + 0.16);
+      gain.gain.setValueAtTime(0.07, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.19);
+    } else if (type === 'complete') {
+      const notes = [440, 554.37, 659.25];
+      notes.forEach((freq, idx) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        const t0 = now + idx * 0.075;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.09, t0);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.23);
+      });
+    }
+  }
+
+  function toggleMute() {
+    muted = !muted;
+    if (muteBtn) {
+      muteBtn.textContent = muted ? 'Audio: OFF' : 'Audio: ON';
+      muteBtn.setAttribute('aria-pressed', String(muted));
+    }
+    if (!muted) unlockAudio();
+  }
+
   // Interaction state
   let dragTarget = null; // { tool, mode: 'move' | 'rotate' | 'slit', offsetX, offsetY }
   let hoveredTool = null;
@@ -585,6 +676,22 @@
     simTime += dt;
     if (sectorWon || sectorFailed) return; // Freeze simulation & HUD readout on completion/failure
     elapsedTime += dt;
+
+    if (visualCueTimer > 0) {
+      visualCueTimer = Math.max(0, visualCueTimer - dt);
+      if (visualCueTimer === 0) hudStatsEl.classList.remove('cue-valid', 'cue-warning');
+    }
+
+    // Emit warning cue once when an active tremor enters its warning phase
+    const tremorLimits = SECTORS[currentSectorIdx].limits;
+    for (let tIdx = 0; tIdx < tremors.length; tIdx++) {
+      const tr = tremors[tIdx];
+      const nextState = getTremorPhase(tr, elapsedTime, tremorLimits).state;
+      if (nextState === 'warning' && tr.prevPhaseState !== 'warning') {
+        playCue('warning');
+      }
+      tr.prevPhaseState = nextState;
+    }
 
     // Emit particles
     emitAccumulator += EMIT_RATE * dt;
@@ -908,6 +1015,7 @@
     resultShown = true;
 
     if (outcome === 'fail') {
+      playCue('warning');
       if (winEyebrow) winEyebrow.textContent = 'EXTRACTION FAILED';
       winTitle.textContent = 'CORE LOCK LOST';
       winDesc.textContent = 'Mandatory alignment or dual-chute balance conditions were not met before the tremor surge limit.';
@@ -930,6 +1038,7 @@
     winReason.style.color = '#93c5fd';
     nextSectorBtn.style.display = '';
     nextSectorBtn.textContent = isLast ? 'Restart Campaign' : 'Next Sector';
+    playCue('complete');
     winOverlay.classList.remove('hidden');
   }
 
@@ -1457,9 +1566,11 @@
 
   // Shared collimator control actions (exact state checks, invalid-action cue, used by keyboard & pointer)
   function triggerInvalidCue(tool, reason) {
-    if (!tool) return;
-    tool.invalidCueTimer = 0.38;
-    tool.invalidReason = reason;
+    if (tool) {
+      tool.invalidCueTimer = 0.38;
+      tool.invalidReason = reason;
+    }
+    playCue('warning');
   }
 
   function adjustBeamDirection(tool, dir) {
@@ -1469,6 +1580,7 @@
     }
     tool.angle += dir * ANGLE_STEP;
     firstInteractionDone = true;
+    playCue('valid');
     return true;
   }
 
@@ -1489,6 +1601,7 @@
     tool.slitWidth = next;
     tool.shape.slitWidth = next;
     firstInteractionDone = true;
+    playCue('valid');
     return true;
   }
 
@@ -1533,6 +1646,7 @@
   }
 
   canvas.addEventListener('mousedown', (evt) => {
+    unlockAudio();
     if (!running) return;
     const pos = getCanvasPos(evt);
     const hit = findHitTool(pos);
@@ -1581,6 +1695,7 @@
   });
 
   canvas.addEventListener('wheel', (evt) => {
+    unlockAudio();
     if (!running) return;
     const target = hoveredTool || getActiveControlTool();
     if (!target) return;
@@ -1593,8 +1708,14 @@
   }, { passive: false });
 
   window.addEventListener('keydown', (evt) => {
-    if (!running) return;
+    unlockAudio();
     const key = evt.key;
+    if (key.toLowerCase() === 'm') {
+      evt.preventDefault();
+      toggleMute();
+      return;
+    }
+    if (!running) return;
     if (key === 'Tab') {
       evt.preventDefault();
       if (tools.length === 0) return;
@@ -1643,9 +1764,16 @@
 
   // Button handlers
   startBtn.addEventListener('click', () => {
+    unlockAudio();
     running = true;
     startOverlay.classList.add('hidden');
   });
+
+  if (muteBtn) {
+    muteBtn.addEventListener('click', () => {
+      toggleMute();
+    });
+  }
 
   resetBtn.addEventListener('click', () => {
     resetSector();
