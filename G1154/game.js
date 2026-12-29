@@ -34,6 +34,7 @@
   const elapsedValEl = document.getElementById('elapsed-val');
   const hintText = document.getElementById('hint-text');
   const particleStats = document.getElementById('particle-stats');
+  const winEyebrow = document.getElementById('win-eyebrow');
   const winTitle = document.getElementById('win-title');
   const winDesc = document.getElementById('win-desc');
   const winReason = document.getElementById('win-reason');
@@ -178,6 +179,7 @@
         maxShare: 0.65,
         lockGainRate: 28,
         lockDecayRate: 14,
+        timeLimit: 35,
         tremorWarningDur: 1.5,
         tremorActiveDur: 2.2,
         tremorRecoveryDur: 2.3
@@ -196,10 +198,10 @@
       ],
       tools: [
         { type: 'collimator', label: 'NODE 1', x: 196, y: 196, angle: 0.12, slitWidth: 36, length: 78 },
-        { type: 'splitter', x: 324, y: 224, angle: 0.08, length: 82 },
+        { type: 'splitter', x: 324, y: 210, angle: 0.08, length: 82 },
         { type: 'collimator', label: 'NODE 2', x: 620, y: 132, angle: 0, slitWidth: 30, length: 74 },
         { type: 'collimator', label: 'NODE 3', x: 704, y: 408, angle: 0.04, slitWidth: 30, length: 74 },
-        { type: 'deflector', label: 'DEFLECTOR', x: 432, y: 374, angle: 0.15, length: 88 }
+        { type: 'deflector', label: 'DEFLECTOR', x: 500, y: 382, angle: 0.18, length: 88 }
       ]
     },
     {
@@ -260,6 +262,8 @@
   let currentSectorIdx = 0;
   let running = false;
   let sectorWon = false;
+  let sectorFailed = false;
+  let resultShown = false;
   let simTime = 0;
   let emitAccumulator = 0;
   let lastTimestamp = 0;
@@ -368,6 +372,8 @@
     elapsedTime = 0;
     score = 0;
     sectorWon = false;
+    sectorFailed = false;
+    resultShown = false;
     hudStatsEl.classList.remove('frozen');
     canvas.classList.remove('dragging');
     dragTarget = null;
@@ -558,7 +564,7 @@
 
   function stepPhysics(dt) {
     simTime += dt;
-    if (sectorWon) return; // Freeze simulation & HUD readout on completion
+    if (sectorWon || sectorFailed) return; // Freeze simulation & HUD readout on completion/failure
     elapsedTime += dt;
 
     // Emit particles
@@ -782,7 +788,7 @@
 
     tracedRays = traceParallelRays();
 
-    if (!sectorWon) {
+    if (!sectorWon && !sectorFailed) {
       const gainRate = constraints.lockGainRate || 32;
       const decayRate = constraints.lockDecayRate || 18;
       if (meetsSectorRules) {
@@ -791,11 +797,20 @@
         lockProgress = Math.max(0, lockProgress - dt * decayRate);
       }
 
-      if (lockProgress >= 100) {
+      if (lockProgress >= 100 && meetsSectorRules) {
         sectorWon = true;
         hudStatsEl.classList.add('frozen');
         updateHUD(pctA, pctB, shareA, isBalanced, bothSupplied);
-        showWinOverlay();
+        showResultOverlay('win');
+        return;
+      }
+
+      if (constraints.timeLimit && elapsedTime >= constraints.timeLimit) {
+        sectorFailed = true;
+        hudStatsEl.classList.add('frozen');
+        updateHUD(pctA, pctB, shareA, isBalanced, bothSupplied);
+        const reason = getFailureReason(pctA, pctB, totalRate, shareA, constraints);
+        showResultOverlay('fail', reason);
         return;
       }
     }
@@ -837,8 +852,41 @@
     particleStats.textContent = `Rays: ${particles.length} | Collimated: ${alignPct}% | Throughput: ${totalDelivered}/s`;
   }
 
-  function showWinOverlay() {
+  function getFailureReason(pctA, pctB, totalRate, shareA, constraints) {
+    const minPct = constraints.minChutePct;
+    if (pctA < minPct && pctB < minPct) {
+      return `Failure: Both chutes under-supplied (Chute α: ${Math.round(pctA)}%, Chute β: ${Math.round(pctB)}% < ${minPct}% required)`;
+    }
+    if (pctA < minPct) {
+      return `Failure: Chute α under-supplied (${Math.round(pctA)}% < ${minPct}% required)`;
+    }
+    if (pctB < minPct) {
+      return `Failure: Chute β under-supplied (${Math.round(pctB)}% < ${minPct}% required)`;
+    }
+    if (constraints.requireThroughputBalance && (totalRate <= constraints.minTotalRate || shareA < constraints.minShare || shareA > constraints.maxShare)) {
+      const heavy = shareA > constraints.maxShare ? `Chute α heavy (${Math.round(shareA * 100)}%)` : `Chute β heavy (${Math.round((1 - shareA) * 100)}%)`;
+      return `Failure: Throughput unbalanced — ${heavy}`;
+    }
+    return `Failure: Core Lock incomplete (${Math.round(lockProgress)}% / 100%) before ${constraints.timeLimit.toFixed(0)}s tremor limit`;
+  }
+
+  function showResultOverlay(outcome, reasonText = '') {
+    if (resultShown) return; // Ensure only one result appears per run
+    resultShown = true;
+
+    if (outcome === 'fail') {
+      if (winEyebrow) winEyebrow.textContent = 'EXTRACTION FAILED';
+      winTitle.textContent = 'CORE LOCK LOST';
+      winDesc.textContent = 'Mandatory alignment or dual-chute balance conditions were not met before the tremor surge limit.';
+      winReason.textContent = `${reasonText} · Score: ${score} · Time: ${elapsedTime.toFixed(1)}s`;
+      winReason.style.color = '#fca5a5';
+      nextSectorBtn.style.display = 'none';
+      winOverlay.classList.remove('hidden');
+      return;
+    }
+
     const isLast = currentSectorIdx === SECTORS.length - 1;
+    if (winEyebrow) winEyebrow.textContent = 'SECTOR STABILIZED';
     winTitle.textContent = isLast ? 'ALL SECTORS STABILIZED' : 'CORE LOCK ACHIEVED';
     winDesc.textContent = isLast
       ? 'Deep-crust cobalt extraction array is fully collimated and balanced across all 4 sectors.'
@@ -846,6 +894,8 @@
         ? 'Two-node collimator narrowed the beam and aligned parallel rays into both target apertures.'
         : `Sector 0${currentSectorIdx + 1} parallel rays aligned and dual-chute throughput balanced.`;
     winReason.textContent = `Reason: Core Lock reached 100% (Chute α: ${chutes[0].clearedCount} cleared, Chute β: ${chutes[1].clearedCount} cleared) · Score: ${score} · Time: ${elapsedTime.toFixed(1)}s`;
+    winReason.style.color = '#93c5fd';
+    nextSectorBtn.style.display = '';
     nextSectorBtn.textContent = isLast ? 'Restart Campaign' : 'Next Sector';
     winOverlay.classList.remove('hidden');
   }
@@ -1344,14 +1394,14 @@
 
   // Shared collimator control actions (exact state checks, used by keyboard & pointer)
   function adjustBeamDirection(tool, dir) {
-    if (!running || sectorWon || !tool || (dir !== -1 && dir !== 1)) return false;
+    if (!running || sectorWon || sectorFailed || !tool || (dir !== -1 && dir !== 1)) return false;
     tool.angle += dir * ANGLE_STEP;
     firstInteractionDone = true;
     return true;
   }
 
   function adjustSlitWidth(tool, dir) {
-    if (!running || sectorWon || !tool || tool.type !== 'collimator' || (dir !== -1 && dir !== 1)) return false;
+    if (!running || sectorWon || sectorFailed || !tool || tool.type !== 'collimator' || (dir !== -1 && dir !== 1)) return false;
     const next = Math.max(MIN_SLIT_WIDTH, Math.min(MAX_SLIT_WIDTH, tool.slitWidth + dir * SLIT_STEP));
     tool.slitWidth = next;
     tool.shape.slitWidth = next;
