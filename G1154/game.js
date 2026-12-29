@@ -151,6 +151,7 @@
   let lastTimestamp = 0;
 
   let particles = [];
+  let nextParticleId = 1;
   let sparks = [];
   let tracedRays = [];
   let tools = [];
@@ -289,19 +290,58 @@
     }
   }
 
+  // Sprite-bounds helpers for exact contact checks
+  function getObstacleSpriteBounds(ob) {
+    return { xMin: ob.x, xMax: ob.x + ob.w, yMin: ob.y, yMax: ob.y + ob.h };
+  }
+
+  function getChuteSpriteBounds(ch) {
+    const halfW = ch.width * 0.5;
+    const clearHalf = halfW - 4;
+    return {
+      xMin: ch.x - 18,
+      xMax: ch.x + 30,
+      yMin: ch.y - halfW,
+      yMax: ch.y + halfW,
+      openingYMin: ch.y - clearHalf,
+      openingYMax: ch.y + clearHalf
+    };
+  }
+
+  function getCollimatorLocalBounds(tool) {
+    const halfLen = tool.shape.length * 0.5;
+    const halfSlit = tool.shape.slitWidth * 0.5;
+    const thick = tool.shape.thickness;
+    return {
+      xMin: -halfLen,
+      xMax: halfLen,
+      slitYMin: -halfSlit,
+      slitYMax: halfSlit,
+      outerYMin: -halfSlit - thick,
+      outerYMax: halfSlit + thick
+    };
+  }
+
+  function pointInBounds(px, py, b) {
+    return px >= b.xMin && px <= b.xMax && py >= b.yMin && py <= b.yMax;
+  }
+
   function emitParticle() {
     if (particles.length >= MAX_PARTICLES) return;
     const spreadOffset = (Math.random() - 0.5) * emitter.spread;
     const angle = emitter.angle + spreadOffset;
     const yJitter = (Math.random() - 0.5) * 18;
     particles.push({
+      id: nextParticleId++,
       x: emitter.x + 20,
       y: emitter.y + yJitter,
       vx: Math.cos(angle) * PARTICLE_SPEED,
       vy: Math.sin(angle) * PARTICLE_SPEED,
       collimated: false,
+      credited: false,
+      creditedChuteId: null,
       age: 0,
-      lastToolId: -1,
+      visitedTools: new Set(),
       trail: []
     });
   }
@@ -459,11 +499,11 @@
         continue;
       }
 
-      // Basalt pillar obstacles
+      // Basalt pillar obstacles (sprite bounds contact)
       let hitObstacle = false;
       for (let oIdx = 0; oIdx < obstacles.length; oIdx++) {
-        const ob = obstacles[oIdx];
-        if (p.x >= ob.x && p.x <= ob.x + ob.w && p.y >= ob.y && p.y <= ob.y + ob.h) {
+        const obBounds = getObstacleSpriteBounds(obstacles[oIdx]);
+        if (pointInBounds(p.x, p.y, obBounds)) {
           spawnSpark(p.x, p.y, '#64748b', 2);
           particles.splice(i, 1);
           hitObstacle = true;
@@ -472,11 +512,11 @@
       }
       if (hitObstacle) continue;
 
-      // Tool interactions (collimators, splitters, deflectors)
+      // Tool interactions (sprite bounds + visitedTools guard to prevent double credit)
       let absorbed = false;
       for (let k = 0; k < tools.length; k++) {
         const tool = tools[k];
-        if (p.lastToolId === tool.id) continue;
+        if (p.visitedTools.has(tool.id)) continue;
 
         // Transform particle into tool's local coordinates
         const cos = Math.cos(-tool.angle);
@@ -486,12 +526,10 @@
         const plx = (prevX - tool.x) * cos - (prevY - tool.y) * sin;
 
         if (tool.type === 'collimator') {
-          const halfLen = tool.length * 0.5;
-          const halfSlit = tool.slitWidth * 0.5;
-          // Check crossing tool's center plane (lx near 0) or inside collimator channel
-          if (Math.abs(lx) <= halfLen && Math.abs(ly) <= halfSlit + 18) {
-            if (Math.abs(ly) > halfSlit) {
-              // Hit cobalt-alloy collimator walls
+          const cb = getCollimatorLocalBounds(tool);
+          if (lx >= cb.xMin && lx <= cb.xMax && ly >= cb.outerYMin && ly <= cb.outerYMax) {
+            if (ly < cb.slitYMin || ly > cb.slitYMax) {
+              // Hit cobalt-alloy collimator plates
               spawnSpark(p.x, p.y, '#38bdf8', 3);
               particles.splice(i, 1);
               absorbed = true;
@@ -500,39 +538,35 @@
               // Passed through slit: narrow and align parallel to collimator axis!
               p.vx = Math.cos(tool.angle) * PARTICLE_SPEED;
               p.vy = Math.sin(tool.angle) * PARTICLE_SPEED;
-              // Gently pull toward slit center for clean beam narrowing
               const pull = -ly * 0.45;
               p.x += -Math.sin(tool.angle) * pull * 0.35;
               p.y += Math.cos(tool.angle) * pull * 0.35;
               p.collimated = true;
-              p.lastToolId = tool.id;
+              p.visitedTools.add(tool.id);
               tool.hitCooldown = 0.25;
             }
           }
         } else if (tool.type === 'splitter') {
-          // Crosses splitter plane around lx = 0
-          const halfSpan = tool.length * 0.5;
+          const halfSpan = tool.shape.length * 0.5;
           if (Math.abs(ly) <= halfSpan && ((plx <= 0 && lx >= 0) || (plx >= 0 && lx <= 0))) {
-            // Split beam into two symmetric angled branches (+/- 24 deg)
             const splitAngle = 0.42;
             const branch = ly < 0 ? -splitAngle : splitAngle;
             const outAngle = tool.angle + branch;
             p.vx = Math.cos(outAngle) * PARTICLE_SPEED;
             p.vy = Math.sin(outAngle) * PARTICLE_SPEED;
-            p.lastToolId = tool.id;
+            p.visitedTools.add(tool.id);
             tool.hitCooldown = 0.25;
             spawnSpark(p.x, p.y, '#7dd3fc', 1);
           }
         } else if (tool.type === 'deflector') {
-          // Magnetic cobalt reflector plate: reflects velocity along plate normal
-          const halfLen = tool.length * 0.5;
+          const halfLen = tool.shape.length * 0.5;
           const ply = (prevY - tool.y) * cos + (prevX - tool.x) * sin;
           if (Math.abs(lx) <= halfLen && ((ply <= 0 && ly >= 0) || (ply >= 0 && ly <= 0))) {
             const pAngle = Math.atan2(p.vy, p.vx);
             const reflected = 2 * tool.angle - pAngle;
             p.vx = Math.cos(reflected) * PARTICLE_SPEED;
             p.vy = Math.sin(reflected) * PARTICLE_SPEED;
-            p.lastToolId = tool.id;
+            p.visitedTools.add(tool.id);
             tool.hitCooldown = 0.25;
             spawnSpark(p.x, p.y, '#a5f3fc', 2);
           }
@@ -540,28 +574,27 @@
       }
       if (absorbed) continue;
 
-      // Target chute apertures: count ONLY parallel rays that clear the target opening
+      // Target chute apertures: sprite bounds contact, exact state checks, and double-credit guard
       for (let cIdx = 0; cIdx < chutes.length; cIdx++) {
         const ch = chutes[cIdx];
-        const dx = p.x - ch.x;
-        const dy = p.y - ch.y;
-        if (Math.abs(dx) < 22 && Math.abs(dy) < ch.width * 0.5) {
-          const clearsOpening = Math.abs(dy) <= ch.width * 0.5 - 4;
+        const chBounds = getChuteSpriteBounds(ch);
+        if (pointInBounds(p.x, p.y, chBounds)) {
+          const clearsOpening = p.y >= chBounds.openingYMin && p.y <= chBounds.openingYMax;
           const pAngle = Math.atan2(p.vy, p.vx);
-          // Target incoming direction is opposite chute.angle (chute faces left: angle = PI, incoming = 0)
           const targetInAngle = ch.angle + Math.PI;
           const err = Math.abs(angleDiff(pAngle, targetInAngle));
-          const isParallel = err < 0.22; // ~12.6 degrees tolerance
+          const isParallel = err < 0.22;
 
-          if (p.collimated && isParallel && clearsOpening) {
+          if (p.credited === false && p.collimated === true && isParallel && clearsOpening) {
+            p.credited = true;
+            p.creditedChuteId = ch.id;
             if (ch.id === 'A') frameHitsA += 1;
             else frameHitsB += 1;
             ch.clearedCount += 1;
             frameAligned += 1;
             ch.glow = Math.min(1, ch.glow + 0.14);
             spawnSpark(ch.x - 6, p.y, ch.color, 2);
-          } else {
-            // Uncollimated / misaligned / rim-grazing ray bounces off aperture rim
+          } else if (p.credited === false) {
             spawnSpark(ch.x - 10, p.y, '#f59e0b', 2);
           }
           particles.splice(i, 1);
@@ -1115,19 +1148,21 @@
     return mapClientToCanvas(evt.clientX, evt.clientY);
   }
 
-  // Shared collimator control actions (used identically by keyboard & pointer)
+  // Shared collimator control actions (exact state checks, used by keyboard & pointer)
   function adjustBeamDirection(tool, dir) {
-    if (!tool) return;
+    if (!running || sectorWon || !tool || (dir !== -1 && dir !== 1)) return false;
     tool.angle += dir * ANGLE_STEP;
     firstInteractionDone = true;
+    return true;
   }
 
   function adjustSlitWidth(tool, dir) {
-    if (!tool || tool.type !== 'collimator') return;
+    if (!running || sectorWon || !tool || tool.type !== 'collimator' || (dir !== -1 && dir !== 1)) return false;
     const next = Math.max(MIN_SLIT_WIDTH, Math.min(MAX_SLIT_WIDTH, tool.slitWidth + dir * SLIT_STEP));
     tool.slitWidth = next;
     tool.shape.slitWidth = next;
     firstInteractionDone = true;
+    return true;
   }
 
   function getActiveControlTool() {
