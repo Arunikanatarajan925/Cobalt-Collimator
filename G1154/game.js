@@ -165,10 +165,17 @@
   let totalDelivered = 0;
   let lockProgress = 0;
 
+  // Control step constants (shared by keyboard & pointer actions)
+  const ANGLE_STEP = 0.06;
+  const SLIT_STEP = 4;
+  const MIN_SLIT_WIDTH = 16;
+  const MAX_SLIT_WIDTH = 64;
+
   // Interaction state
-  let dragTarget = null; // { tool, mode: 'move' | 'rotate', offsetX, offsetY }
+  let dragTarget = null; // { tool, mode: 'move' | 'rotate' | 'slit', offsetX, offsetY }
   let hoveredTool = null;
   let selectedToolId = null;
+  const heldKeys = new Set();
   let firstInteractionDone = false;
   let firstHintDismissed = false;
 
@@ -209,7 +216,7 @@
       shape,
       state: 'idle', // 'idle' | 'selected' | 'completed'
       hitCooldown: 0,
-      reset: { x: t.x, y: t.y, angle: t.angle, state: 'idle' }
+      reset: { x: t.x, y: t.y, angle: t.angle, slitWidth: t.slitWidth, state: 'idle' }
     };
   }
 
@@ -219,6 +226,10 @@
       tool.x = tool.reset.x;
       tool.y = tool.reset.y;
       tool.angle = tool.reset.angle;
+      if (tool.type === 'collimator') {
+        tool.slitWidth = tool.reset.slitWidth;
+        tool.shape.slitWidth = tool.reset.slitWidth;
+      }
       tool.state = tool.reset.state;
       tool.hitCooldown = 0;
     }
@@ -876,6 +887,11 @@
         ctx.lineTo(halfLen + 14, 0);
         ctx.stroke();
         ctx.setLineDash([]);
+
+        // Slit-width jaw pip (draggable to adjust slitWidth)
+        ctx.fillStyle = state === 'selected' ? '#fde047' : '#bae6fd';
+        ctx.fillRect(-7, -halfSlit - thick - 4, 14, 5);
+        ctx.fillRect(-7, halfSlit + thick - 1, 14, 5);
       } else if (tool.type === 'splitter') {
         const halfSpan = tool.shape.length * 0.5;
         ctx.fillStyle = palette.fill;
@@ -983,6 +999,35 @@
     return mapClientToCanvas(evt.clientX, evt.clientY);
   }
 
+  // Shared collimator control actions (used identically by keyboard & pointer)
+  function adjustBeamDirection(tool, dir) {
+    if (!tool) return;
+    tool.angle += dir * ANGLE_STEP;
+    firstInteractionDone = true;
+  }
+
+  function adjustSlitWidth(tool, dir) {
+    if (!tool || tool.type !== 'collimator') return;
+    const next = Math.max(MIN_SLIT_WIDTH, Math.min(MAX_SLIT_WIDTH, tool.slitWidth + dir * SLIT_STEP));
+    tool.slitWidth = next;
+    tool.shape.slitWidth = next;
+    firstInteractionDone = true;
+  }
+
+  function getActiveControlTool() {
+    if (selectedToolId !== null) {
+      const found = tools.find((t) => t.id === selectedToolId);
+      if (found) return found;
+    }
+    return hoveredTool || tools[0] || null;
+  }
+
+  function clearHeldInputs() {
+    heldKeys.clear();
+    dragTarget = null;
+    canvas.classList.remove('dragging');
+  }
+
   function findHitTool(pos) {
     for (let i = tools.length - 1; i >= 0; i--) {
       const tool = tools[i];
@@ -991,6 +1036,16 @@
       const hy = tool.y + Math.sin(tool.angle) * handleDist;
       if (Math.hypot(pos.x - hx, pos.y - hy) <= 15) {
         return { tool, mode: 'rotate' };
+      }
+      if (tool.type === 'collimator') {
+        const jawDist = tool.slitWidth * 0.5 + tool.shape.thickness + 1;
+        const nx = -Math.sin(tool.angle);
+        const ny = Math.cos(tool.angle);
+        const topJawDist = Math.hypot(pos.x - (tool.x - nx * jawDist), pos.y - (tool.y - ny * jawDist));
+        const botJawDist = Math.hypot(pos.x - (tool.x + nx * jawDist), pos.y - (tool.y + ny * jawDist));
+        if (topJawDist <= 11 || botJawDist <= 11) {
+          return { tool, mode: 'slit' };
+        }
       }
       if (Math.hypot(pos.x - tool.x, pos.y - tool.y) <= 44) {
         return { tool, mode: 'move' };
@@ -1023,6 +1078,16 @@
       if (dragTarget.mode === 'move') {
         dragTarget.tool.x = Math.max(115, Math.min(W - 115, pos.x - dragTarget.offsetX));
         dragTarget.tool.y = Math.max(46, Math.min(H - 46, pos.y - dragTarget.offsetY));
+      } else if (dragTarget.mode === 'slit') {
+        const nx = -Math.sin(dragTarget.tool.angle);
+        const ny = Math.cos(dragTarget.tool.angle);
+        const perpDist = Math.abs((pos.x - dragTarget.tool.x) * nx + (pos.y - dragTarget.tool.y) * ny);
+        const nextSlit = Math.max(
+          MIN_SLIT_WIDTH,
+          Math.min(MAX_SLIT_WIDTH, Math.round(((perpDist - dragTarget.tool.shape.thickness) * 2) / SLIT_STEP) * SLIT_STEP)
+        );
+        dragTarget.tool.slitWidth = nextSlit;
+        dragTarget.tool.shape.slitWidth = nextSlit;
       } else {
         dragTarget.tool.angle = Math.atan2(pos.y - dragTarget.tool.y, pos.x - dragTarget.tool.x);
       }
@@ -1038,11 +1103,60 @@
   });
 
   canvas.addEventListener('wheel', (evt) => {
-    if (!running || !hoveredTool) return;
+    if (!running) return;
+    const target = hoveredTool || getActiveControlTool();
+    if (!target) return;
     evt.preventDefault();
-    firstInteractionDone = true;
-    hoveredTool.angle += (evt.deltaY > 0 ? 1 : -1) * 0.06;
+    if (evt.shiftKey) {
+      adjustSlitWidth(target, evt.deltaY < 0 ? 1 : -1);
+    } else {
+      adjustBeamDirection(target, evt.deltaY > 0 ? 1 : -1);
+    }
   }, { passive: false });
+
+  window.addEventListener('keydown', (evt) => {
+    if (!running) return;
+    const key = evt.key;
+    if (key === 'Tab') {
+      evt.preventDefault();
+      if (tools.length === 0) return;
+      const curIdx = tools.findIndex((t) => t.id === selectedToolId);
+      const nextIdx = (curIdx + 1) % tools.length;
+      selectedToolId = tools[nextIdx].id;
+      return;
+    }
+
+    const lower = key.toLowerCase();
+    if (!['a', 'd', 'w', 's', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(lower)) {
+      return;
+    }
+    evt.preventDefault();
+    if (heldKeys.has(lower)) return; // 1 press = 1 discrete action step
+    heldKeys.add(lower);
+
+    const target = getActiveControlTool();
+    if (!target) return;
+    if (selectedToolId === null) selectedToolId = target.id;
+
+    if (lower === 'a' || lower === 'arrowleft') {
+      adjustBeamDirection(target, -1);
+    } else if (lower === 'd' || lower === 'arrowright') {
+      adjustBeamDirection(target, 1);
+    } else if (lower === 'w' || lower === 'arrowup') {
+      adjustSlitWidth(target, 1);
+    } else if (lower === 's' || lower === 'arrowdown') {
+      adjustSlitWidth(target, -1);
+    }
+  });
+
+  window.addEventListener('keyup', (evt) => {
+    heldKeys.delete(evt.key.toLowerCase());
+  });
+
+  window.addEventListener('blur', clearHeldInputs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearHeldInputs();
+  });
 
   // Button handlers
   startBtn.addEventListener('click', () => {
