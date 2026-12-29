@@ -711,7 +711,7 @@
     elapsedValEl.textContent = `${elapsedTime.toFixed(1)}s`;
 
     const collimatedNow = particles.filter((p) => p.collimated).length;
-    if (firstInteractionDone && !firstHintDismissed && collimatedNow >= 8) {
+    if (firstInteractionDone && !firstHintDismissed && (chutes[0].clearedCount > 0 || chutes[1].clearedCount > 0)) {
       firstHintDismissed = true;
     }
     const alignPct = particles.length ? Math.round((collimatedNow / particles.length) * 100) : 0;
