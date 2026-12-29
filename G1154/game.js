@@ -71,25 +71,25 @@
     },
     {
       name: 'SECTOR 02 / 04 — BASALT FAULT',
-      hint: 'Twin magnetic ore pockets bend stray beams. Chain collimators to keep rays parallel.',
+      hint: 'Active magnetic ore tremors bend stray beams! Reposition nodes and balance throughput between Chute α and Chute β.',
       emitter: { x: 76, y: 176, angle: 0.14, spread: 0.46 },
       chutes: [
         { id: 'A', label: 'CHUTE α', x: 876, y: 132, angle: Math.PI, width: 48, color: '#38bdf8' },
         { id: 'B', label: 'CHUTE β', x: 876, y: 408, angle: Math.PI, width: 48, color: '#34d399' }
       ],
       tremors: [
-        { x: 448, y: 168, radius: 76, strength: 295, pulseSpeed: 2.1, phase: 0.4 },
-        { x: 560, y: 340, radius: 88, strength: 315, pulseSpeed: 1.8, phase: 2.1 }
+        { x: 448, y: 168, radius: 76, strength: 295, pulseSpeed: 2.1, phase: 0.4, active: true },
+        { x: 560, y: 340, radius: 88, strength: 315, pulseSpeed: 1.8, phase: 2.1, active: true }
       ],
       obstacles: [
         { x: 696, y: 238, w: 32, h: 74 }
       ],
       tools: [
-        { type: 'collimator', x: 196, y: 196, angle: 0.12, slitWidth: 36, length: 78 },
+        { type: 'collimator', label: 'NODE 1', x: 196, y: 196, angle: 0.12, slitWidth: 36, length: 78 },
         { type: 'splitter', x: 324, y: 224, angle: 0.08, length: 82 },
-        { type: 'collimator', x: 620, y: 132, angle: 0, slitWidth: 30, length: 74 },
-        { type: 'collimator', x: 704, y: 408, angle: 0.04, slitWidth: 30, length: 74 },
-        { type: 'deflector', x: 432, y: 374, angle: 0.15, length: 88 }
+        { type: 'collimator', label: 'NODE 2', x: 620, y: 132, angle: 0, slitWidth: 30, length: 74 },
+        { type: 'collimator', label: 'NODE 3', x: 704, y: 408, angle: 0.04, slitWidth: 30, length: 74 },
+        { type: 'deflector', label: 'DEFLECTOR', x: 432, y: 374, angle: 0.15, length: 88 }
       ]
     },
     {
@@ -259,8 +259,11 @@
     score = 0;
     sectorWon = false;
     hudStatsEl.classList.remove('frozen');
+    canvas.classList.remove('dragging');
     dragTarget = null;
+    hoveredTool = null;
     selectedToolId = null;
+    heldKeys.clear();
     firstInteractionDone = false;
     firstHintDismissed = currentSectorIdx !== 0;
     winOverlay.classList.add('hidden');
