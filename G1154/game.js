@@ -61,8 +61,8 @@
         { type: 'collimator', label: 'NODE 1', x: 196, y: 270, angle: 0.28, slitWidth: 40, length: 78 },
         { type: 'collimator', label: 'NODE 2', x: 312, y: 270, angle: 0, slitWidth: 32, length: 78 },
         { type: 'splitter', x: 432, y: 270, angle: 0, length: 84 },
-        { type: 'collimator', x: 700, y: 168, angle: -0.05, slitWidth: 36, length: 74 },
-        { type: 'collimator', x: 700, y: 372, angle: 0.05, slitWidth: 36, length: 74 }
+        { type: 'collimator', x: 700, y: 158, angle: 0, slitWidth: 36, length: 74 },
+        { type: 'collimator', x: 700, y: 382, angle: 0, slitWidth: 36, length: 74 }
       ]
     },
     {
@@ -152,6 +152,7 @@
 
   let particles = [];
   let sparks = [];
+  let tracedRays = [];
   let tools = [];
   let obstacles = [];
   let tremors = [];
@@ -235,10 +236,12 @@
     }
     chutes.forEach((c) => {
       c.hits = 0;
+      c.clearedCount = 0;
       c.glow = 0;
     });
     particles = [];
     sparks = [];
+    tracedRays = [];
     emitAccumulator = 0;
     rateA = 0;
     rateB = 0;
@@ -259,7 +262,7 @@
     const sec = SECTORS[currentSectorIdx];
 
     emitter = { ...sec.emitter };
-    chutes = sec.chutes.map((c) => ({ ...c, hits: 0, glow: 0 }));
+    chutes = sec.chutes.map((c) => ({ ...c, hits: 0, clearedCount: 0, glow: 0 }));
     tremors = sec.tremors.map((t) => ({ ...t }));
     obstacles = sec.obstacles.map((o) => ({ ...o }));
     tools = sec.tools.map((t, i) => createInteractiveTool(t, i));
@@ -303,6 +306,87 @@
     });
   }
 
+  function traceParallelRays() {
+    const rays = [];
+    const offsets = [-12, 0, 12];
+    for (let o = 0; o < offsets.length; o++) {
+      let rx = emitter.x + 20;
+      let ry = emitter.y + offsets[o];
+      let rAngle = emitter.angle;
+      let collimated = false;
+      let cleared = false;
+      let lastId = -1;
+      const pts = [{ x: rx, y: ry }];
+
+      for (let step = 0; step < 95; step++) {
+        const prevX = rx;
+        const prevY = ry;
+        rx += Math.cos(rAngle) * 10;
+        ry += Math.sin(rAngle) * 10;
+        if (rx < 10 || rx > W - 10 || ry < 10 || ry > H - 10) {
+          pts.push({ x: rx, y: ry });
+          break;
+        }
+
+        let stopped = false;
+        for (let k = 0; k < tools.length; k++) {
+          const tool = tools[k];
+          if (lastId === tool.id) continue;
+          const cos = Math.cos(-tool.angle);
+          const sin = Math.sin(-tool.angle);
+          const lx = (rx - tool.x) * cos - (ry - tool.y) * sin;
+          const ly = (rx - tool.x) * sin + (ry - tool.y) * cos;
+          const plx = (prevX - tool.x) * cos - (prevY - tool.y) * sin;
+
+          if (tool.type === 'collimator') {
+            const halfLen = tool.length * 0.5;
+            const halfSlit = tool.slitWidth * 0.5;
+            if (Math.abs(lx) <= halfLen && Math.abs(ly) <= halfSlit + 14) {
+              if (Math.abs(ly) > halfSlit) {
+                pts.push({ x: rx, y: ry });
+                stopped = true;
+                break;
+              } else if ((plx <= 0 && lx >= 0) || Math.abs(lx) < 8) {
+                rAngle = tool.angle;
+                collimated = true;
+                lastId = tool.id;
+                pts.push({ x: rx, y: ry });
+              }
+            }
+          } else if (tool.type === 'splitter') {
+            if (Math.abs(ly) <= tool.length * 0.5 && ((plx <= 0 && lx >= 0) || (plx >= 0 && lx <= 0))) {
+              rAngle = tool.angle + (ly < 0 ? -0.42 : 0.42);
+              lastId = tool.id;
+              pts.push({ x: rx, y: ry });
+            }
+          } else if (tool.type === 'deflector') {
+            const ply = (prevY - tool.y) * cos + (prevX - tool.x) * sin;
+            if (Math.abs(lx) <= tool.length * 0.5 && ((ply <= 0 && ly >= 0) || (ply >= 0 && ly <= 0))) {
+              rAngle = 2 * tool.angle - rAngle;
+              lastId = tool.id;
+              pts.push({ x: rx, y: ry });
+            }
+          }
+        }
+        if (stopped) break;
+
+        for (let cIdx = 0; cIdx < chutes.length; cIdx++) {
+          const ch = chutes[cIdx];
+          if (Math.abs(rx - ch.x) < 18 && Math.abs(ry - ch.y) <= ch.width * 0.5 - 4) {
+            const err = Math.abs(angleDiff(rAngle, ch.angle + Math.PI));
+            if (collimated && err < 0.22) cleared = true;
+            pts.push({ x: ch.x, y: ry });
+            stopped = true;
+            break;
+          }
+        }
+        if (stopped) break;
+      }
+      if (pts.length === 1) pts.push({ x: rx, y: ry });
+      rays.push({ pts, collimated, cleared });
+    }
+    return rays;
+  }
   function angleDiff(a, b) {
     let d = a - b;
     while (d > Math.PI) d -= Math.PI * 2;
@@ -456,26 +540,28 @@
       }
       if (absorbed) continue;
 
-      // Target chute apertures
+      // Target chute apertures: count ONLY parallel rays that clear the target opening
       for (let cIdx = 0; cIdx < chutes.length; cIdx++) {
         const ch = chutes[cIdx];
         const dx = p.x - ch.x;
         const dy = p.y - ch.y;
         if (Math.abs(dx) < 22 && Math.abs(dy) < ch.width * 0.5) {
+          const clearsOpening = Math.abs(dy) <= ch.width * 0.5 - 4;
           const pAngle = Math.atan2(p.vy, p.vx);
           // Target incoming direction is opposite chute.angle (chute faces left: angle = PI, incoming = 0)
           const targetInAngle = ch.angle + Math.PI;
           const err = Math.abs(angleDiff(pAngle, targetInAngle));
-          const isParallel = err < 0.24; // ~13.7 degrees tolerance
+          const isParallel = err < 0.22; // ~12.6 degrees tolerance
 
-          if (p.collimated && isParallel) {
+          if (p.collimated && isParallel && clearsOpening) {
             if (ch.id === 'A') frameHitsA += 1;
             else frameHitsB += 1;
+            ch.clearedCount += 1;
             frameAligned += 1;
             ch.glow = Math.min(1, ch.glow + 0.14);
             spawnSpark(ch.x - 6, p.y, ch.color, 2);
           } else {
-            // Uncollimated / misaligned particle bounces off aperture rim
+            // Uncollimated / misaligned / rim-grazing ray bounces off aperture rim
             spawnSpark(ch.x - 10, p.y, '#f59e0b', 2);
           }
           particles.splice(i, 1);
@@ -528,8 +614,14 @@
     const isBalanced = totalRate > 10 && shareA >= 0.35 && shareA <= 0.65;
     const bothSupplied = pctA >= 55 && pctB >= 55;
 
+    // Level 1 (Sector 01) applies only the tutorial constraint: align parallel rays into both target openings
+    const tutorialOnly = currentSectorIdx === 0;
+    const meetsSectorRules = tutorialOnly ? (pctA >= 40 && pctB >= 40) : (isBalanced && bothSupplied);
+
+    tracedRays = traceParallelRays();
+
     if (!sectorWon) {
-      if (isBalanced && bothSupplied) {
+      if (meetsSectorRules) {
         lockProgress = Math.min(100, lockProgress + dt * 32);
       } else {
         lockProgress = Math.max(0, lockProgress - dt * 18);
@@ -801,6 +893,30 @@
       ctx.font = 'bold 11px Segoe UI, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(ch.label, 6, -ch.width * 0.5 - 10);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '9px ui-monospace, Consolas, monospace';
+      ctx.fillText(`Cleared: ${ch.clearedCount}`, 6, ch.width * 0.5 + 14);
+      ctx.restore();
+    }
+
+    // Parallel ray traces
+    for (let i = 0; i < tracedRays.length; i++) {
+      const r = tracedRays[i];
+      if (r.pts.length < 2) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(r.pts[0].x, r.pts[0].y);
+      for (let j = 1; j < r.pts.length; j++) {
+        ctx.lineTo(r.pts[j].x, r.pts[j].y);
+      }
+      ctx.strokeStyle = r.cleared
+        ? 'rgba(52, 211, 153, 0.42)'
+        : r.collimated
+          ? 'rgba(125, 211, 252, 0.25)'
+          : 'rgba(56, 189, 248, 0.12)';
+      ctx.lineWidth = r.cleared ? 1.8 : 1.1;
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
       ctx.restore();
     }
 
