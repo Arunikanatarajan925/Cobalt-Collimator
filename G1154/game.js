@@ -44,6 +44,56 @@
   const MAX_PARTICLES = 420;
   const CHUTE_TARGET_RATE = 22; // smoothed particles/sec needed for 100%
 
+  // Separate per-sector constraints table (Level 1 tutorial vs. Level 2+ advanced rules)
+  const SECTOR_CONSTRAINTS = {
+    0: {
+      requireTremorAvoidance: false,
+      requireThroughputBalance: false,
+      minChutePct: 40,
+      minTotalRate: 0,
+      minShare: 0,
+      maxShare: 1
+    },
+    1: {
+      requireTremorAvoidance: true,
+      requireThroughputBalance: true,
+      minChutePct: 55,
+      minTotalRate: 10,
+      minShare: 0.35,
+      maxShare: 0.65
+    },
+    2: {
+      requireTremorAvoidance: true,
+      requireThroughputBalance: true,
+      minChutePct: 55,
+      minTotalRate: 10,
+      minShare: 0.35,
+      maxShare: 0.65
+    },
+    3: {
+      requireTremorAvoidance: true,
+      requireThroughputBalance: true,
+      minChutePct: 55,
+      minTotalRate: 10,
+      minShare: 0.35,
+      maxShare: 0.65
+    }
+  };
+
+  function evaluateSectorConstraints(sectorIdx, pctA, pctB, totalRate, shareA) {
+    const c = SECTOR_CONSTRAINTS[sectorIdx] || SECTOR_CONSTRAINTS[1];
+    const bothSupplied = pctA >= c.minChutePct && pctB >= c.minChutePct;
+    const isBalanced = !c.requireThroughputBalance || (
+      totalRate > c.minTotalRate && shareA >= c.minShare && shareA <= c.maxShare
+    );
+    return {
+      constraints: c,
+      bothSupplied,
+      isBalanced,
+      meetsSectorRules: bothSupplied && isBalanced
+    };
+  }
+
   // Sectors (Levels) — laid out in 960x540 logical space
   const SECTORS = [
     {
@@ -659,12 +709,13 @@
     const pctB = Math.min(100, (rateB / CHUTE_TARGET_RATE) * 100);
     const totalRate = rateA + rateB;
     const shareA = totalRate > 1 ? rateA / totalRate : 0.5;
-    const isBalanced = totalRate > 10 && shareA >= 0.35 && shareA <= 0.65;
-    const bothSupplied = pctA >= 55 && pctB >= 55;
-
-    // Level 1 (Sector 01) applies only the tutorial constraint: align parallel rays into both target openings
-    const tutorialOnly = currentSectorIdx === 0;
-    const meetsSectorRules = tutorialOnly ? (pctA >= 40 && pctB >= 40) : (isBalanced && bothSupplied);
+    const { isBalanced, bothSupplied, meetsSectorRules } = evaluateSectorConstraints(
+      currentSectorIdx,
+      pctA,
+      pctB,
+      totalRate,
+      shareA
+    );
 
     tracedRays = traceParallelRays();
 

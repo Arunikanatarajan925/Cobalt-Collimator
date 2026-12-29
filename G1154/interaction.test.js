@@ -103,4 +103,26 @@ function isBalancedThroughput(rateA, rateB, targetRate = 22) {
 assert.strictEqual(isBalancedThroughput(20, 0), false, 'Starved Chute B fails balance');
 assert.strictEqual(isBalancedThroughput(16, 15), true, 'Balanced dual-chute throughput passes');
 
+// 5. Level 2 separate constraint test: old Level 1 tactic must change
+const SECTOR_CONSTRAINTS = {
+  0: { requireTremorAvoidance: false, requireThroughputBalance: false, minChutePct: 40, minTotalRate: 0, minShare: 0, maxShare: 1 },
+  1: { requireTremorAvoidance: true, requireThroughputBalance: true, minChutePct: 55, minTotalRate: 10, minShare: 0.35, maxShare: 0.65 }
+};
+function evalConstraints(sectorIdx, rateA, rateB, targetRate = 22) {
+  const c = SECTOR_CONSTRAINTS[sectorIdx];
+  const pctA = Math.min(100, (rateA / targetRate) * 100);
+  const pctB = Math.min(100, (rateB / targetRate) * 100);
+  const total = rateA + rateB;
+  const shareA = total > 1 ? rateA / total : 0.5;
+  const bothSupplied = pctA >= c.minChutePct && pctB >= c.minChutePct;
+  const isBalanced = !c.requireThroughputBalance || (total > c.minTotalRate && shareA >= c.minShare && shareA <= c.maxShare);
+  return bothSupplied && isBalanced;
+}
+// Old Level 1 tactic: heavy skew (20/s to Chute A, 9/s to Chute B -> 41% B, 69% shareA)
+// Passes Level 1 threshold (>=40% each, no balance constraint), FAILS Level 2 (requires >=55% & 0.35..0.65 balance)
+assert.strictEqual(evalConstraints(0, 20, 9), true, 'Old skewed tactic passes Level 1');
+assert.strictEqual(evalConstraints(1, 20, 9), false, 'Old skewed tactic FAILS Level 2');
+// Changed tactic: reposition & narrow slit around active tremors to balance both chutes (14/s & 13/s)
+assert.strictEqual(evalConstraints(1, 14, 13), true, 'Balanced tactic passes Level 2');
+
 console.log('ALL_G1154_INTERACTION_TESTS_PASSED');
