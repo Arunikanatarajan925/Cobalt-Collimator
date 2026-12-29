@@ -140,10 +140,10 @@
     };
   }
 
-  // Sectors (Levels) — laid out in 960x540 logical space
+  // Sectors (Levels) — two distinct playable levels laid out in 960x540 logical space
   const SECTORS = [
     {
-      name: 'SECTOR 01 / 04 — CRUSTAL ENTRY',
+      name: 'SECTOR 01 / 02 — CRUSTAL ENTRY',
       hint: 'Intro: Align the two-node collimator array to narrow the beam into Chute α and Chute β. Magnetic tremors are dormant.',
       limits: {
         minChutePct: 40,
@@ -171,7 +171,7 @@
       ]
     },
     {
-      name: 'SECTOR 02 / 04 — BASALT FAULT',
+      name: 'SECTOR 02 / 02 — BASALT FAULT',
       hint: 'Active magnetic ore tremors bend stray beams! Reposition nodes and balance throughput between Chute α and Chute β.',
       limits: {
         minChutePct: 48,
@@ -203,58 +203,6 @@
         { type: 'collimator', label: 'NODE 2', x: 620, y: 132, angle: 0, slitWidth: 30, length: 74 },
         { type: 'collimator', label: 'NODE 3', x: 704, y: 408, angle: 0.04, slitWidth: 30, length: 74 },
         { type: 'deflector', label: 'DEFLECTOR', x: 500, y: 382, angle: 0.18, length: 88 }
-      ]
-    },
-    {
-      name: 'SECTOR 03 / 04 — SEISMIC VEIN',
-      hint: 'Pulsing magnetic tremors surge rhythmically. Route around the central ore core.',
-      emitter: { x: 76, y: 270, angle: 0, spread: 0.5 },
-      chutes: [
-        { id: 'A', label: 'CHUTE α', x: 876, y: 120, angle: Math.PI, width: 44, color: '#38bdf8' },
-        { id: 'B', label: 'CHUTE β', x: 876, y: 420, angle: Math.PI, width: 44, color: '#34d399' }
-      ],
-      tremors: [
-        { x: 464, y: 270, radius: 104, strength: 370, pulseSpeed: 2.6, phase: 0 },
-        { x: 680, y: 234, radius: 68, strength: 275, pulseSpeed: 3.1, phase: 1.5 },
-        { x: 680, y: 326, radius: 68, strength: 275, pulseSpeed: 2.4, phase: 3.0 }
-      ],
-      obstacles: [
-        { x: 336, y: 88, w: 28, h: 80 },
-        { x: 336, y: 372, w: 28, h: 80 }
-      ],
-      tools: [
-        { type: 'collimator', x: 184, y: 270, angle: 0, slitWidth: 34, length: 78 },
-        { type: 'splitter', x: 292, y: 270, angle: 0, length: 82 },
-        { type: 'deflector', x: 432, y: 124, angle: 0.05, length: 88 },
-        { type: 'deflector', x: 432, y: 416, angle: -0.05, length: 88 },
-        { type: 'collimator', x: 744, y: 120, angle: 0, slitWidth: 28, length: 72 },
-        { type: 'collimator', x: 744, y: 420, angle: 0, slitWidth: 28, length: 72 }
-      ]
-    },
-    {
-      name: 'SECTOR 04 / 04 — DEEP-CRUST CORE',
-      hint: 'High-precision parallel alignment required! Balance both output chutes through narrow apertures.',
-      emitter: { x: 76, y: 396, angle: -0.22, spread: 0.5 },
-      chutes: [
-        { id: 'A', label: 'CHUTE α', x: 876, y: 128, angle: Math.PI, width: 42, color: '#38bdf8' },
-        { id: 'B', label: 'CHUTE β', x: 876, y: 404, angle: Math.PI, width: 42, color: '#34d399' }
-      ],
-      tremors: [
-        { x: 392, y: 286, radius: 92, strength: 340, pulseSpeed: 2.5, phase: 0 },
-        { x: 608, y: 192, radius: 80, strength: 320, pulseSpeed: 2.9, phase: 1.4 },
-        { x: 664, y: 366, radius: 76, strength: 300, pulseSpeed: 2.2, phase: 2.8 }
-      ],
-      obstacles: [
-        { x: 512, y: 254, w: 34, h: 96 },
-        { x: 280, y: 72, w: 28, h: 88 }
-      ],
-      tools: [
-        { type: 'collimator', x: 188, y: 370, angle: -0.22, slitWidth: 32, length: 76 },
-        { type: 'splitter', x: 300, y: 342, angle: -0.15, length: 82 },
-        { type: 'deflector', x: 448, y: 136, angle: 0.08, length: 90 },
-        { type: 'deflector', x: 504, y: 424, angle: -0.05, length: 90 },
-        { type: 'collimator', x: 748, y: 128, angle: 0, slitWidth: 26, length: 70 },
-        { type: 'collimator', x: 748, y: 404, angle: 0, slitWidth: 26, length: 70 }
       ]
     }
   ];
@@ -1021,7 +969,8 @@
       winDesc.textContent = 'Mandatory alignment or dual-chute balance conditions were not met before the tremor surge limit.';
       winReason.textContent = `${reasonText} · Score: ${score} · Time: ${elapsedTime.toFixed(1)}s`;
       winReason.style.color = '#fca5a5';
-      nextSectorBtn.style.display = 'none';
+      nextSectorBtn.style.display = '';
+      nextSectorBtn.textContent = 'Play Again';
       winOverlay.classList.remove('hidden');
       return;
     }
@@ -1030,14 +979,12 @@
     if (winEyebrow) winEyebrow.textContent = 'SECTOR STABILIZED';
     winTitle.textContent = isLast ? 'ALL SECTORS STABILIZED' : 'CORE LOCK ACHIEVED';
     winDesc.textContent = isLast
-      ? 'Deep-crust cobalt extraction array is fully collimated and balanced across all 4 sectors.'
-      : currentSectorIdx === 0
-        ? 'Two-node collimator narrowed the beam and aligned parallel rays into both target apertures.'
-        : `Sector 0${currentSectorIdx + 1} parallel rays aligned and dual-chute throughput balanced.`;
+      ? 'Deep-crust cobalt extraction array is fully collimated and balanced across both sectors.'
+      : 'Two-node collimator narrowed the beam and aligned parallel rays into both target apertures.';
     winReason.textContent = `Reason: Core Lock reached 100% (Chute α: ${chutes[0].clearedCount} cleared, Chute β: ${chutes[1].clearedCount} cleared) · Score: ${score} · Time: ${elapsedTime.toFixed(1)}s`;
     winReason.style.color = '#93c5fd';
     nextSectorBtn.style.display = '';
-    nextSectorBtn.textContent = isLast ? 'Restart Campaign' : 'Next Sector';
+    nextSectorBtn.textContent = isLast ? 'Play Again' : 'Next';
     playCue('complete');
     winOverlay.classList.remove('hidden');
   }
@@ -1792,10 +1739,15 @@
   });
 
   nextSectorBtn.addEventListener('click', () => {
-    loadSector(currentSectorIdx + 1);
+    if (sectorFailed || currentSectorIdx === SECTORS.length - 1) {
+      loadSector(0); // Play Again restores the Level 1 tutorial
+    } else {
+      loadSector(currentSectorIdx + 1);
+    }
   });
 
   // Single requestAnimationFrame loop
+  let rafStarted = false;
   function frame(timestamp) {
     if (!lastTimestamp) lastTimestamp = timestamp;
     const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
@@ -1808,9 +1760,15 @@
     requestAnimationFrame(frame);
   }
 
+  function startMainLoop() {
+    if (rafStarted) return;
+    rafStarted = true;
+    requestAnimationFrame(frame);
+  }
+
   window.addEventListener('resize', fitCanvasToStage);
 
   fitCanvasToStage();
   loadSector(0);
-  requestAnimationFrame(frame);
+  startMainLoop();
 })();
